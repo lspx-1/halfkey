@@ -86,7 +86,7 @@ export async function create({ direction, zatoshi, hello: theirs, payout, claime
   if (!Number.isInteger(zatoshi) || zatoshi < LIMIT.min || zatoshi > LIMIT.max) throw fail('amount is outside the demo limits');
   if (!/^[0-9a-f]{32}$/.test(theirs?.session ?? '')) throw fail('bad session');
   if (JSON.stringify(theirs).length > 120_000) throw fail('message too large');
-  if (visitor && unpaid(visitor) >= PER_VISITOR) throw fail('you already have two swaps that are not paid yet. Finish or leave them first, they end after 30 minutes', 429);
+  if (visitor && unpaid(visitor) >= PER_VISITOR) throw fail('you already have two swaps that are not paid yet. Pay for one of them or wait, unpaid swaps end after 30 minutes', 429);
   if (active().length >= 16) throw fail('the desk is busy, try again in a few minutes', 503);
   const addr = a => { if (!ethers.isAddress(a) || a === ethers.ZeroAddress) throw fail('bad BNB Chain address'); return ethers.getAddress(a); };
   const id = theirs.session, sell = direction === 'sell', amount = await quote(direction, zatoshi);
