@@ -60,9 +60,11 @@ export async function quote(direction, zatoshi) {
 // Settled once the desk has looked at its own ZEC. Until then it cannot say which directions are open.
 let looked; const ready = new Promise(ok => { looked = ok; });
 let zecBalance = 0, zecAddress = null;
+// ZEC that open swaps still wait for, or that left so recently that the balance may not show it yet.
+const promised = () => [...swaps.values()].filter(x => x.direction === 'buy' && (x.zec.fund ? Date.now() - (x.fundAt ?? 0) < 180_000 : !x.done)).reduce((a, x) => a + x.zatoshi + 10_000, 0);
 async function liquidity() {
   const free = await provider.getBalance(deskAddress);
-  return { bnb: free, zec: zecBalance };
+  return { bnb: free, zec: zecBalance - promised() };
 }
 export async function config() {
   await ready;
@@ -126,13 +128,14 @@ const mySecret = s => '0x' + JSON.parse(fs.readFileSync(F(s, 'private.json'))).s
 const sweep = async s => (await zcash(async () => zec('sweep', ...myFile(s), s.birthday, ethers.toBeHex(await contract.secretOf(s.swapId), 32).slice(2), (await zec('address', ZEC_WALLET)).address))).txid;
 
 // The desk's wallet spends all of its notes at once, so it can pay once per Zcash block. Payments wait here for their turn.
-const TAKEN = /already spent some of its inputs|nothing to spend yet/, pause = ms => new Promise(r => setTimeout(r, ms));
+const TAKEN = /^(Error: )?node refused the transaction|nothing to spend yet|does not cover/, pause = ms => new Promise(r => setTimeout(r, ms));
 const pay = (to, zatoshi, wanted = () => true, mark = () => {}) => purse(async () => {
   for (const end = Date.now() + 15 * 60_000; ;) {
     if (!wanted()) return null;
     mark(true);
     try { return (await zec('send', ZEC_WALLET, to, zatoshi)).txid; }
-    // Only a clear refusal is tried again. After any other error the payment may be on its way.
+    // Only when the node refused or the wallet had nothing to send is it tried again. After any other error the
+    // payment may be on its way.
     catch (e) { if (!TAKEN.test(e.message)) throw e; mark(false); if (Date.now() > end) throw e; await pause(8000); }
   }
 });
@@ -144,7 +147,7 @@ function fund(s) {
   paying.add(s.id);
   const wanted = () => s.state === 'open' && Date.now() / 1000 < s.terms.readyBy - MARGIN;
   pay(s.shared, s.zatoshi, wanted, on => { if (on) s.zec.sending = true; else delete s.zec.sending; save(s); })
-    .then(txid => { if (txid) s.zec.fund = txid; }, e => { s.fundError = e.message.slice(0, 200); if (/spend|cover|confirm/.test(e.message)) delete s.zec.sending; })
+    .then(txid => { if (txid) { s.zec.fund = txid; s.fundAt = Date.now(); } }, e => { s.fundError = e.message.slice(0, 200); console.error('payment', s.id, s.fundError); })
     .finally(() => { paying.delete(s.id); save(s); });
 }
 
@@ -176,7 +179,9 @@ async function advance(s) {
     } else if (s.state === 'claimed') s.done = true;
     else {
       if (!s.zec.fund && s.state === 'open' && now < T.readyBy - MARGIN) fund(s);
-      if (s.zec.fund) await arrived();
+      // A payment that ended in an unclear error counts once it shows up at the shared address.
+      if (s.zec.sending && !paying.has(s.id)) { await arrived(); if (s.seen?.value) s.zec.fund ??= s.seen.txid; }
+      else if (s.zec.fund) await arrived();
       if (s.zec.fund && (s.state === 'ready' || now > T.readyBy + 15) && now < T.refundAfter - MARGIN) await act('claim', () => contract.claim(T, mySecret(s)));
     }
   }
