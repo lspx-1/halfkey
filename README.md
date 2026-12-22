@@ -7,7 +7,7 @@ Swap shielded ZEC for BNB, and back, without a custodian or a bridge token.
 - The ZEC moves from one shielded note to another. The Zcash chain shows no amount, no sender and no receiver.
 - The BNB sits in a small contract that nobody owns: [`0x6465B984cF6F816a4b85901aE40db990c8A0BCfb`](https://bscscan.com/address/0x6465B984cF6F816a4b85901aE40db990c8A0BCfb), [verified on Sourcify](https://sourcify.dev/server/v2/contract/56/0x6465B984cF6F816a4b85901aE40db990c8A0BCfb).
 - Someone who sells ZEC needs no BNB, not even for gas. A new, empty address can receive the payout.
-- One switch sends all requests of the page through the Nym mixnet, so the IP address stays hidden too.
+- One switch sends the requests of a swap through the Nym mixnet. Opening the page itself is still a direct connection.
 
 This is a hackathon project. Neither the contract nor the cryptography has been audited.
 

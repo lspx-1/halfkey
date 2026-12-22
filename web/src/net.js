@@ -25,7 +25,7 @@ export async function hide(value, say) {
   if (!value) return say('Off. This site and the public nodes can see your IP address.');
   say('Connecting to the Nym mixnet…');
   const t = Date.now();
-  try { await mix(); if (on) say(`Connected in ${Math.round((Date.now() - t) / 1000)} s. All requests of this page now go through the Nym mixnet.`); }
+  try { await mix(); if (on) say(`Connected in ${Math.round((Date.now() - t) / 1000)} s. The requests of your swaps now go through the Nym mixnet.`); }
   catch (e) { say(e.message); throw e; }
 }
 

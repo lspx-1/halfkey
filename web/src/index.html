@@ -47,7 +47,7 @@
         <div class="field"><input id="target" autocomplete="off" spellcheck="false" placeholder="0x…"></div>
         <p class="error" id="targetError" role="alert"></p>
         <p class="hint" id="targetHint">A new, empty address works. You need no BNB for gas.</p>
-        <label class="check"><input type="checkbox" id="hide"><span>Hide my IP address<small id="nymState">Sends all requests of this page through the Nym mixnet. Slower, loads 7 MB once.</small></span></label>
+        <label class="check"><input type="checkbox" id="hide"><span>Hide my IP address<small id="nymState">Sends the swap's requests through the Nym mixnet. Opening this page is still a direct connection. Slower, loads 7 MB once.</small></span></label>
         <button class="main" id="go" disabled>Start swap</button>
         <p class="error" id="formError" role="alert"></p>
         <button type="button" class="link" id="restore">Open a recovery file</button><input type="file" id="restoreFile" accept=".json,application/json" hidden>
@@ -73,7 +73,7 @@
         <tr><th>Amount</th><td data-l="On Zcash" class="yes">Hidden</td><td data-l="On BNB Chain">Visible, in BNB</td></tr>
         <tr><th>Sender and receiver</th><td data-l="On Zcash" class="yes">Hidden</td><td data-l="On BNB Chain">The contract, the funder and the payout address</td></tr>
         <tr><th>Link to the other chain</th><td data-l="On Zcash" class="yes">None stored</td><td data-l="On BNB Chain">A salt that means nothing on Zcash</td></tr>
-        <tr><th>Your IP address</th><td colspan="2">Seen by this site and the public nodes, unless you switch on “Hide my IP address”. Your wallets use their own connections either way.</td></tr>
+        <tr><th>Your IP address</th><td colspan="2">This site sees it when you open the page. “Hide my IP address” hides it from the swap service and the public nodes after that. Your wallets use their own connections either way.</td></tr>
       </tbody>
     </table><p>The other side of your swap knows both amounts and can watch the shared address. Someone who watches both chains can still guess from timing.</p></div>
   </div></section>

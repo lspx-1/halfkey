@@ -2,6 +2,8 @@ import http from 'node:http'; import fs from 'node:fs'; import path from 'node:p
 import * as desk from './desk.mjs';
 
 const root = process.env.WEB_DIR ?? path.join(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
+// Only our own scripts run, and no other site can show this page in a frame. Wallets and nodes need open connections, and the Nym library needs eval.
+const CSP = "default-src 'self'; script-src 'self' 'unsafe-eval' blob:; worker-src 'self' blob:; connect-src 'self' https: wss: data: blob:; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.json': 'application/json' };
 const hits = new Map();
 setInterval(() => hits.clear(), 60_000);
@@ -22,7 +24,7 @@ http.createServer(async (req, res) => {
     if (u.pathname.startsWith('/api/')) return json({ error: 'not found' }, 404);
     const f = path.join(root, path.normalize(decodeURIComponent(u.pathname === '/' ? '/index.html' : u.pathname)));
     if (!f.startsWith(path.resolve(root) + path.sep) || !fs.existsSync(f) || !fs.statSync(f).isFile()) { res.writeHead(404); return res.end('Not found'); }
-    const headers = { 'content-type': TYPES[path.extname(f)] ?? 'application/octet-stream', 'cache-control': /-[0-9A-Za-z]{8}\.\w+$/.test(f) ? 'public, max-age=31536000, immutable' : 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
+    const headers = { 'content-type': TYPES[path.extname(f)] ?? 'application/octet-stream', 'cache-control': /-[0-9A-Za-z]{8}\.\w+$/.test(f) ? 'public, max-age=31536000, immutable' : 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY', 'content-security-policy': CSP };
     const gz = f + '.gz';
     if (fs.existsSync(gz) && /gzip/.test(req.headers['accept-encoding'] ?? '')) { res.writeHead(200, { ...headers, 'content-encoding': 'gzip', vary: 'accept-encoding' }); return fs.createReadStream(gz).pipe(res); }
     res.writeHead(200, headers); fs.createReadStream(f).pipe(res);
