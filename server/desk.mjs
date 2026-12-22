@@ -8,15 +8,25 @@ export const CONF = +(env.CONF ?? 3), LIMIT = { min: 50_000, max: +(env.MAX_ZAT 
 const READY = 45 * 60, REFUND = 3 * 3600, MARGIN = 15 * 60, SPREAD = 0.01, CLAIM_GAS = 130_000n;
 const SWAPS = path.join(env.DATA_DIR, 'swaps');
 fs.mkdirSync(SWAPS, { recursive: true });
+// The desk makes its own wallets on first start. They only ever hold small amounts.
+const ZEC_WALLET = env.ZEC_WALLET ?? path.join(env.DATA_DIR, 'zcash-wallet.json'), CACHE = path.join(env.DATA_DIR, 'cache');
+fs.mkdirSync(CACHE, { recursive: true });
+const zecEnv = { ...env, HALFKEY_CACHE: CACHE };
+function deskKey() {
+  if (env.DESK_KEY) return env.DESK_KEY;
+  const f = path.join(env.DATA_DIR, 'bnb-key.json');
+  if (!fs.existsSync(f)) fs.writeFileSync(f, JSON.stringify({ key: ethers.Wallet.createRandom().privateKey }), { mode: 0o600, flag: 'wx' });
+  return JSON.parse(fs.readFileSync(f)).key;
+}
 
 export const { address: contractAddress, abi } = JSON.parse(fs.readFileSync(new URL('./contract.json', import.meta.url)));
 const provider = new ethers.JsonRpcProvider(env.RPC ?? 'https://bsc-dataseed.bnbchain.org', 56, { staticNetwork: true });
-const wallet = new ethers.NonceManager(new ethers.Wallet(env.DESK_KEY, provider));
+const wallet = new ethers.NonceManager(new ethers.Wallet(deskKey(), provider));
 export const deskAddress = await wallet.getAddress();
 const contract = new ethers.Contract(contractAddress, abi, wallet);
 const STATES = ['none', 'open', 'ready', 'claimed', 'refunded'];
 
-const zec = (...a) => new Promise((ok, no) => execFile(env.HALFKEY, [NET, ...a.map(String)], { maxBuffer: 1 << 26, timeout: 180_000 },
+const zec = (...a) => new Promise((ok, no) => execFile(env.HALFKEY, [NET, ...a.map(String)], { maxBuffer: 1 << 26, timeout: 180_000, env: a[0] === 'balance' || a[0] === 'send' ? zecEnv : env },
   (e, out, err) => e ? no(Error(err.trim().split('\n').pop() || e.message)) : ok(JSON.parse(out))));
 const hello = (role, session, file) => new Promise((ok, no) => execFile(env.HALFKEY, ['hello', role, session, file], { maxBuffer: 1 << 26 },
   (e, out, err) => e ? no(Error(err.trim())) : ok(JSON.parse(out))));
@@ -47,14 +57,14 @@ export async function quote(direction, zatoshi) {
   return ethers.parseUnits(bnb.toFixed(9), 18);
 }
 
-let zecBalance = 0;
+let zecBalance = 0, zecAddress = null;
 async function liquidity() {
   const free = await provider.getBalance(deskAddress);
   return { bnb: free, zec: zecBalance };
 }
 export async function config() {
   const l = await liquidity();
-  return { contract: contractAddress, chainId: 56, desk: deskAddress, rate: await rate(), spread: SPREAD, limits: LIMIT, confirmations: CONF, sellOpen: l.bnb > await quote('sell', LIMIT.min) + 10n ** 14n, buyOpen: l.zec >= LIMIT.min + 10_000 };
+  return { contract: contractAddress, chainId: 56, desk: deskAddress, deskZcash: zecAddress, rate: await rate(), spread: SPREAD, limits: LIMIT, confirmations: CONF, sellOpen: l.bnb > await quote('sell', LIMIT.min) + 10n ** 14n, buyOpen: l.zec >= LIMIT.min + 10_000 };
 }
 
 const fail = (m, code = 400) => Object.assign(Error(m), { code });
@@ -110,7 +120,7 @@ export const find = id => { const s = swaps.get(id); if (!s) throw fail('no such
 
 const myFile = s => [F(s, 'private.json'), F(s, 'theirs.json')];
 const mySecret = s => '0x' + JSON.parse(fs.readFileSync(F(s, 'private.json'))).secret;
-const sweep = async s => (await zcash(async () => zec('sweep', ...myFile(s), s.birthday, ethers.toBeHex(await contract.secretOf(s.swapId), 32).slice(2), (await zec('address', env.ZEC_WALLET)).address))).txid;
+const sweep = async s => (await zcash(async () => zec('sweep', ...myFile(s), s.birthday, ethers.toBeHex(await contract.secretOf(s.swapId), 32).slice(2), (await zec('address', ZEC_WALLET)).address))).txid;
 
 /// Moves one swap forward by at most one step. Everything is derived from the chains, so a restart is harmless.
 async function advance(s) {
@@ -140,7 +150,7 @@ async function advance(s) {
     else {
       if (!s.zec.fund && s.state === 'open' && now < T.readyBy - MARGIN) {
         // Marked before sending: after a crash the desk must not pay twice.
-        if (!s.zec.sending) { s.zec.sending = true; save(s); s.zec.fund = (await zcash(() => zec('send', env.ZEC_WALLET, s.shared, s.zatoshi))).txid; }
+        if (!s.zec.sending) { s.zec.sending = true; save(s); s.zec.fund = (await zcash(() => zec('send', ZEC_WALLET, s.shared, s.zatoshi))).txid; }
       }
       if (s.zec.fund) await arrived();
       if (s.zec.fund && (s.state === 'ready' || now > T.readyBy + 15) && now < T.refundAfter - MARGIN) await act('claim', () => contract.claim(T, mySecret(s)));
@@ -155,8 +165,10 @@ async function tick() {
   }));
 }
 export async function start() {
-  const balance = async () => { try { zecBalance = (await zec('balance', env.ZEC_WALLET)).zatoshi; } catch (e) { console.error('zec balance', e.message); } };
-  await balance(); setInterval(balance, 45_000);
+  if (!fs.existsSync(ZEC_WALLET)) await zec('new', ZEC_WALLET);
+  zecAddress = (await zec('address', ZEC_WALLET)).address;
+  const balance = async () => { try { zecBalance = (await zec('balance', ZEC_WALLET)).zatoshi; } catch (e) { console.error('zec balance', e.message); } };
+  await balance(); setInterval(balance, 60_000);
   for (;;) { await tick(); await new Promise(r => setTimeout(r, 6000)); }
 }
 

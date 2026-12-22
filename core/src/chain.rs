@@ -93,7 +93,7 @@ impl Scanner {
                 }
                 let leaf = MerkleHashOrchard::from_cmx(&act.cmx());
                 self.tree.append(leaf).map_err(|_| anyhow!("tree is full"))?;
-                for n in self.notes.iter_mut() { n.witness.append(leaf).map_err(|_| anyhow!("tree is full"))?; }
+                for n in self.notes.iter_mut().filter(|n| n.spent_in.is_none()) { n.witness.append(leaf).map_err(|_| anyhow!("tree is full"))?; }
                 let domain = IronwoodDomain::for_compact_action(&act);
                 if let Some((note, _)) = zcash_note_encryption::try_compact_note_decryption(&domain, &self.ivk, &act) {
                     let witness = IncrementalWitness::from_tree(self.tree.clone()).context("empty tree")?;

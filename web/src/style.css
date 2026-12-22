@@ -19,6 +19,7 @@ section { padding: 32px 0; }
 label { display: block; font-size: 14px; color: var(--dim); margin-bottom: 5px; }
 .field { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 8px; padding: 0 12px; } .field:focus-within { outline: 2px solid var(--main); outline-offset: 1px; }
 .field input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: inherit; font: inherit; padding: 12px 0; }
+.check { display: flex; gap: 10px; align-items: flex-start; color: var(--text); font-size: 15px; margin: 10px 0 6px; cursor: pointer; } .check input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--main); flex: none; } .check small { display: block; color: var(--dim); font-size: 13px; }
 .row { display: flex; justify-content: space-between; margin: 12px 0 18px; color: var(--dim); } .row output { color: var(--text); font-weight: 600; }
 button.main, a.main { display: block; width: 100%; border: 0; border-radius: 8px; padding: 13px; font: inherit; font-weight: 600; background: var(--main); color: var(--on); cursor: pointer; text-align: center; margin-top: 10px; }
 button:disabled { opacity: .55; cursor: default; }

@@ -33,6 +33,7 @@
         <div class="field"><input id="target" autocomplete="off" spellcheck="false" placeholder="0x…"></div>
         <button type="button" class="link" id="fill">Use my wallet's address</button>
         <p class="hint" id="targetHint">A new, empty address works. You need no BNB for gas.</p>
+        <label class="check"><input type="checkbox" id="hide"><span>Hide my IP address<small id="nymState">Sends all requests of this page through the Nym mixnet. Slower, loads 7 MB once.</small></span></label>
         <button class="main" id="go">Start swap</button>
         <p class="error" id="formError" role="alert"></p>
       </form>
@@ -54,6 +55,7 @@
       <tbody>
         <tr><th>Amount</th><td>Hidden</td><td>Visible, in BNB</td></tr>
         <tr><th>Sender and receiver</th><td>Hidden</td><td>The contract, the funder and the payout address</td></tr>
+        <tr><th>Your IP address</th><td colspan="2">Seen by this site and the public nodes, unless you switch on “Hide my IP address”. Your wallets use their own connections either way.</td></tr>
         <tr><th>Link to the other chain</th><td>None stored</td><td>A salt that means nothing on Zcash</td></tr>
       </tbody>
     </table>

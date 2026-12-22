@@ -3,6 +3,7 @@ import { NoirZcashWalletAdapter } from '@rhea-finance/zcash-wallet-adapter';
 import QRCode from 'qrcode';
 import deployment from '../../server/contract.json';
 import runs from './runs.json';
+import { hidden, hide, net } from './net.js';
 
 const NET = 'main', CONTRACT = deployment.address, STATES = ['none', 'open', 'ready', 'claimed', 'refunded'];
 const RPCS = ['https://bsc-dataseed.bnbchain.org', 'https://bsc-rpc.publicnode.com'];
@@ -17,10 +18,10 @@ const worker = new Worker('worker.js', { type: 'module' }), waiting = new Map();
 worker.onmessage = ({ data }) => { const w = waiting.get(data.id); waiting.delete(data.id); data.error ? w[1](Error(data.error)) : w[0](data.ok); };
 const core = (fn, ...args) => new Promise((ok, no) => { waiting.set(++calls, [ok, no]); worker.postMessage({ id: calls, fn, args }); });
 async function api(p, body) {
-  const r = await fetch('/api/' + p, body && { method: 'POST', body: JSON.stringify(body) }), j = await r.json();
+  const r = await net('/api/' + p, body && { method: 'POST', body: JSON.stringify(body) }), j = await r.json();
   if (!r.ok) throw Error(j.error); return j;
 }
-const blocks = async from => { const r = await fetch('/api/blocks?from=' + from); if (!r.ok) throw Error('Zcash blocks are not available right now'); return new Uint8Array(await r.arrayBuffer()); };
+const blocks = async from => { const r = await net('/api/blocks?from=' + from); if (!r.ok) throw Error('Zcash blocks are not available right now'); return new Uint8Array(await r.arrayBuffer()); };
 
 // --- storage: a swap must survive a closed tab ---
 const KEY = 'halfkey.swaps', all = () => JSON.parse(localStorage.getItem(KEY) ?? '{}');
@@ -94,7 +95,7 @@ async function verify(s, opened) {
 // --- one swap ---
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const link = (text, href) => el('a', { href, textContent: text, target: '_blank', rel: 'noopener' });
-let busy = false, info = {}, message = '';
+let busy = false, lastPoll = 0, info = {}, message = '';
 function show(id) { current = id; info = {}; message = ''; history.replaceState(null, '', id ? '#swap-' + id : '#'); $('form').hidden = !!id; $('swap').hidden = !id; if (id) { draw(); poll(); } list(); }
 
 function draw() {
@@ -153,7 +154,7 @@ async function takeZec(s, to) {
 }
 
 async function poll() {
-  if (!current || busy) return; busy = true; const id = current; let s = all()[id];
+  if (!current || busy) return; busy = true; lastPoll = Date.now(); const id = current; let s = all()[id];
   try {
     const sell = s.direction === 'sell', T = s.terms, state = STATES[Number(await chain.stateOf(s.swapId))];
     const mine = async () => { const r = await core('scan', JSON.stringify(s.mine), JSON.stringify(s.hello), await blocks(s.birthday)), n = r.notes.filter(x => !x.spentIn); return { value: n.reduce((a, x) => a + x.value, 0), confirmations: n.length ? Math.min(...n.map(x => x.confirmations)) : 0, txid: (n[0] ?? r.notes[0])?.txid, tip: r.tip }; };
@@ -180,12 +181,18 @@ async function poll() {
   } catch (e) { console.error(e); if ($('swapError')) $('swapError').textContent = e.shortMessage ?? e.message; }
   finally { busy = false; }
 }
-setInterval(poll, 7000);
+setInterval(() => { if (!hidden() || Date.now() - lastPoll > 20_000) poll(); }, 7000);
 
 function list() {
   const rows = Object.values(all()).filter(s => s.id !== current).sort((a, b) => b.created - a.created); $('mine').hidden = !rows.length;
   $('list').replaceChildren(...rows.map(s => el('li', {}, el('span', {}, `${zecText(s.zatoshi)} ZEC ${s.direction === 'sell' ? 'to' : 'from'} ${(+formatEther(s.terms.amount)).toFixed(6)} BNB, ${new Date(s.created).toLocaleString()}`), el('button', { type: 'button', className: 'plain', textContent: 'Open', onclick: () => { show(s.id); scrollTo(0, 0); } }))));
 }
+
+// --- hide the IP address ---
+$('hide').checked = hidden();
+const nymText = t => { $('nymState').textContent = t; };
+$('hide').onchange = async () => { await hide($('hide').checked, nymText).catch(() => {}); await load(); };
+if (hidden()) await hide(true, nymText).catch(() => {});
 
 $('contract').href = `https://bscscan.com/address/${CONTRACT}`;
 const short = h => h.slice(0, 10) + '…' + h.slice(-6);

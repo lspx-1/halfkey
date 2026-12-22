@@ -4,7 +4,7 @@ use anyhow::{ensure, Context, Result};
 use orchard::keys::FullViewingKey;
 use prost::Message;
 use tonic::transport::{Channel, ClientTlsConfig, Endpoint};
-use zcash_client_backend::proto::service::{compact_tx_streamer_client::CompactTxStreamerClient, BlockId, BlockRange, ChainSpec, Empty, RawTransaction};
+use zcash_client_backend::proto::{compact_formats::CompactBlock, service::{compact_tx_streamer_client::CompactTxStreamerClient, BlockId, BlockRange, ChainSpec, Empty, RawTransaction, TreeState}};
 
 pub type Client = CompactTxStreamerClient<Channel>;
 
@@ -27,19 +27,44 @@ pub async fn info(c: &mut Client) -> Result<serde_json::Value> {
 }
 
 /// Tree state after `from` and all later blocks, as length-prefixed protobuf messages.
+///
+/// With HALFKEY_CACHE set to a directory, blocks at least 100 deep are kept there, so a
+/// wallet that has been open for weeks does not download them again.
 pub async fn fetch(c: &mut Client, from: u32) -> Result<(Vec<u8>, u32)> {
     let tip = tip(c).await?;
-    let mut out = c.get_tree_state(BlockId { height: from as u64, hash: vec![] }).await?.into_inner().encode_length_delimited_to_vec();
-    if from < tip {
+    let file = std::env::var_os("HALFKEY_CACHE").map(|d| std::path::Path::new(&d).join(format!("{from}.blocks")));
+    let (mut out, mut last) = (vec![], from);
+    if let Some((data, height)) = file.as_ref().and_then(|f| std::fs::read(f).ok()).and_then(|d| last_height(&d).map(|h| (d, h))) {
+        if height <= tip { (out, last) = (data, height); }
+    }
+    if out.is_empty() { out = c.get_tree_state(BlockId { height: from as u64, hash: vec![] }).await?.into_inner().encode_length_delimited_to_vec(); }
+    let (cached, stable) = (last, tip.saturating_sub(100));
+    let mut keep = out.len();
+    if last < tip {
         let range = BlockRange {
-            start: Some(BlockId { height: from as u64 + 1, hash: vec![] }),
+            start: Some(BlockId { height: last as u64 + 1, hash: vec![] }),
             end: Some(BlockId { height: tip as u64, hash: vec![] }),
             ..Default::default()
         };
         let mut stream = c.get_block_range(range).await?.into_inner();
-        while let Some(b) = stream.message().await? { b.encode_length_delimited(&mut out)?; }
+        while let Some(b) = stream.message().await? {
+            b.encode_length_delimited(&mut out)?;
+            if b.height as u32 <= stable { (keep, last) = (out.len(), b.height as u32); }
+        }
+    }
+    if let Some(f) = file.filter(|_| last >= cached + 100) {
+        let part = f.with_extension(std::process::id().to_string());
+        std::fs::write(&part, &out[..keep])?;
+        std::fs::rename(part, f)?;
     }
     Ok((out, tip))
+}
+
+/// Height of the last block in a cache file, None if it is damaged.
+fn last_height(mut data: &[u8]) -> Option<u32> {
+    let mut h = TreeState::decode_length_delimited(&mut data).ok()?.height;
+    while !data.is_empty() { h = CompactBlock::decode_length_delimited(&mut data).ok()?.height; }
+    Some(h as u32)
 }
 
 /// Reads every block after `from` and returns the notes that `fvk` received.
