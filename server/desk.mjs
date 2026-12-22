@@ -43,12 +43,12 @@ const active = () => [...swaps.values()].filter(s => !s.done);
 
 let price = { value: 0, at: 0 };
 export async function rate() {
-  if (Date.now() - price.at > 60_000) {
+  if (Date.now() - price.at > 60_000) try {
     const get = async p => +(await (await fetch(`https://data-api.binance.vision/api/v3/ticker/price?symbol=${p}`, { signal: AbortSignal.timeout(8000) })).json()).price;
     const v = await get('ZECUSDT') / await get('BNBUSDT');
     if (!(v > 0.01 && v < 100)) throw Error('no price right now');
     price = { value: v, at: Date.now() };
-  }
+  } catch (e) { if (Date.now() - price.at > 5 * 60_000) throw e; } // a short outage of the price source is no reason to stop
   return price.value;
 }
 /// BNB in wei for an amount of ZEC. The desk earns the spread in both directions.

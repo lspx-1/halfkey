@@ -14,6 +14,9 @@ const limit = (req, name, max) => {
 };
 const body = req => new Promise((ok, no) => { let s = ''; req.on('data', d => { s += d; if (s.length > 200_000) { no(Object.assign(Error('too large'), { code: 413 })); req.destroy(); } }); req.on('end', () => { try { ok(JSON.parse(s)); } catch { no(Object.assign(Error('bad JSON'), { code: 400 })); } }); });
 
+// One failed request must not take the desk down. Every step is derived from the chains, so going on is safe.
+for (const e of ['uncaughtException', 'unhandledRejection']) process.on(e, x => console.error(e, x));
+
 http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x'), json = (o, c = 200) => { res.writeHead(c, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
   try {
@@ -29,6 +32,11 @@ http.createServer(async (req, res) => {
     const gz = f + '.gz';
     if (fs.existsSync(gz) && /gzip/.test(req.headers['accept-encoding'] ?? '')) { res.writeHead(200, { ...headers, 'content-encoding': 'gzip', vary: 'accept-encoding' }); return fs.createReadStream(gz).pipe(res); }
     res.writeHead(200, headers); fs.createReadStream(f).pipe(res);
-  } catch (e) { if (!e.code || typeof e.code !== 'number') console.error(e); json({ error: typeof e.code === 'number' ? e.message : 'the desk could not do that right now' }, typeof e.code === 'number' ? e.code : 500); }
+  } catch (e) {
+    // Some errors carry a number of their own, such as 23 for a timeout. Only ours are HTTP codes.
+    const ours = e.code >= 400 && e.code < 600; if (!ours) console.error(e);
+    if (res.headersSent) return res.end();
+    json({ error: ours ? e.message : 'the desk could not do that right now' }, ours ? e.code : 500);
+  }
 }).listen(process.env.PORT ?? 8787, () => console.log('desk', desk.deskAddress));
 desk.start().catch(e => { console.error(e); process.exit(1); });

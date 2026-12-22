@@ -23,7 +23,7 @@ header .w { display: flex; align-items: center; height: 80px; gap: 32px; }
 .brand { display: flex; align-items: center; gap: 11px; font-weight: 600; font-size: 22px; color: inherit; text-decoration: none; margin-right: auto; }
 nav { display: flex; gap: 32px; } nav a { color: #b9d0c6; text-decoration: none; font-weight: 500; font-size: 16px; } nav a:hover { color: #fff; }
 .net { font-size: 14px; line-height: 20px; font-weight: 500; background: #f0b429; color: #241a00; border-radius: 6px; padding: 5px 11px; }
-.hero :focus-visible { outline-color: #f0b429; } .card :focus-visible { outline-color: var(--main); }
+.hero :focus-visible { outline-color: #f0b429; } .card :focus-visible { outline-color: var(--main); } .card .field input:focus-visible, .card .sum input:focus-visible { outline: 0; }
 .intro { text-align: center; padding-top: 20px; } .intro p { font-size: 20px; line-height: 30px; color: #b9d0c6; margin: 10px auto 0; max-width: 40em; text-wrap: balance; }
 .stage { position: relative; margin-top: 32px; } .stage::before, .stage::after { content: ""; position: absolute; top: 0; width: 300px; height: 600px; }
 .stage::before { right: calc(50% + 250px); border-radius: 300px 0 0 300px; background: #e9a91c; } .stage::after { left: calc(50% + 250px); border-radius: 0 300px 300px 0; background: #35916f; }
