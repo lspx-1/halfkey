@@ -47,7 +47,7 @@ function form() {
   $('fill').textContent = sell ? 'Use my wallet' : 'Use my Noir Wallet';
   $('targetHint').textContent = sell ? 'A new, empty address works. You need no BNB for gas.' : 'You pay with a BNB Chain wallet in the next step. About 0.0002 ZEC network fee comes off the amount.';
   $('pair').className = sell ? 'pair' : 'pair buy'; $('other').className = cfg && z ? '' : 'wait';
-  $('order').textContent = sell ? 'The desk is the other side of your swap. It locks its BNB before you pay. If one side walks away, each side can take its own money back.' : 'The desk is the other side of your swap. You lock your BNB first and release it once the ZEC is at the shared address. If one side walks away, each side can take its own money back.';
+  $('order').textContent = sell ? 'The desk is the other side of your swap. It locks its BNB before you pay. If the swap is called off, the refund lets the ZEC owner take the ZEC back.' : 'The desk is the other side of your swap. You lock your BNB first and release it once the ZEC is at the shared address. If the swap is called off, the refund lets the ZEC owner take the ZEC back.';
   if (!cfg) { $('other').textContent = offline ? 'Price not available' : 'Loading price…'; $('go').disabled = true; return; }
   const open = sell ? cfg.sellOpen : cfg.buyOpen;
   $('other').textContent = z ? `${(z / 1e8 * cfg.rate * (sell ? 1 - cfg.spread : 1 + cfg.spread)).toFixed(6)}` : 'Enter an amount';
