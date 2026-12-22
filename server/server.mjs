@@ -1,0 +1,31 @@
+import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
+import * as desk from './desk.mjs';
+
+const root = process.env.WEB_DIR ?? path.join(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json' };
+const hits = new Map();
+setInterval(() => hits.clear(), 60_000);
+const limit = (req, name, max) => {
+  const k = name + (req.headers['x-forwarded-for']?.split(',')[0] ?? req.socket.remoteAddress), n = (hits.get(k) ?? 0) + 1;
+  hits.set(k, n); if (n > max) throw Object.assign(Error('too many requests, wait a minute'), { code: 429 });
+};
+const body = req => new Promise((ok, no) => { let s = ''; req.on('data', d => { s += d; if (s.length > 200_000) { no(Object.assign(Error('too large'), { code: 413 })); req.destroy(); } }); req.on('end', () => { try { ok(JSON.parse(s)); } catch { no(Object.assign(Error('bad JSON'), { code: 400 })); } }); });
+
+http.createServer(async (req, res) => {
+  const u = new URL(req.url, 'http://x'), json = (o, c = 200) => { res.writeHead(c, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
+  try {
+    if (u.pathname === '/api/config') return json(await desk.config());
+    if (u.pathname === '/api/swaps' && req.method === 'POST') { limit(req, 'c', 4); return json(await desk.create(await body(req))); }
+    if (u.pathname.startsWith('/api/swaps/')) return json(desk.find(u.pathname.slice(11)));
+    if (u.pathname === '/api/blocks') { limit(req, 'b', 60); const b = await desk.blocks(+u.searchParams.get('from')); res.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' }); return res.end(b); }
+    if (u.pathname === '/api/zcash/broadcast' && req.method === 'POST') { limit(req, 't', 10); return json(await desk.broadcast((await body(req)).raw)); }
+    if (u.pathname.startsWith('/api/')) return json({ error: 'not found' }, 404);
+    const f = path.join(root, path.normalize(decodeURIComponent(u.pathname === '/' ? '/index.html' : u.pathname)));
+    if (!f.startsWith(path.resolve(root)) || !fs.existsSync(f) || !fs.statSync(f).isFile()) { res.writeHead(404); return res.end('Not found'); }
+    const headers = { 'content-type': TYPES[path.extname(f)] ?? 'application/octet-stream', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
+    const gz = f + '.gz';
+    if (fs.existsSync(gz) && /gzip/.test(req.headers['accept-encoding'] ?? '')) { res.writeHead(200, { ...headers, 'content-encoding': 'gzip', vary: 'accept-encoding' }); return fs.createReadStream(gz).pipe(res); }
+    res.writeHead(200, headers); fs.createReadStream(f).pipe(res);
+  } catch (e) { if (!e.code || typeof e.code !== 'number') console.error(e); json({ error: typeof e.code === 'number' ? e.message : 'the desk could not do that right now' }, typeof e.code === 'number' ? e.code : 500); }
+}).listen(process.env.PORT ?? 8787, () => console.log('desk', desk.deskAddress));
+desk.start();

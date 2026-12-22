@@ -37,6 +37,9 @@ contract HalfkeySwap {
     uint256 private constant MAX_SECRET = 1 << 252;
 
     mapping(bytes32 => State) public stateOf;
+    /// The revealed secret. Kept in storage because public nodes prune old events, and the other
+    /// side may come back days later to take its ZEC.
+    mapping(bytes32 => uint256) public secretOf;
     uint256 private _lock = 1;
 
     event Opened(bytes32 indexed id, Swap swap);
@@ -101,6 +104,7 @@ contract HalfkeySwap {
         if (block.timestamp >= s.refundAfter || (st == State.Open && block.timestamp < s.readyBy)) revert BadTime();
         if (pointOf(secret) != s.claimPoint) revert BadSecret();
         stateOf[id] = State.Claimed;
+        secretOf[id] = secret;
         emit Claimed(id, secret);
         uint256 fee = msg.sender == s.payout ? 0 : s.relayerFee;
         _pay(s.token, s.payout, s.amount - fee);
@@ -117,6 +121,7 @@ contract HalfkeySwap {
         if (!early && block.timestamp < s.refundAfter) revert BadTime();
         if (pointOf(secret) != s.refundPoint) revert BadSecret();
         stateOf[id] = State.Refunded;
+        secretOf[id] = secret;
         emit Refunded(id, secret);
         _pay(s.token, s.funder, s.amount);
     }

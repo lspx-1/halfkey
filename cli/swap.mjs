@@ -36,11 +36,7 @@ const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const run = async (s, name, p) => { const t = await p; s.tx[name] = t.hash; save(s); const r = await t.wait(); log(name, r.hash, 'gas', r.gasUsed.toString()); return r; };
 const secretOf = f => '0x' + JSON.parse(fs.readFileSync(F(f))).secret;
 const STATES = ['none', 'open', 'ready', 'claimed', 'refunded'];
-const revealed = async (s, name) => {
-  const c = contract(provider), hash = s.tx[name === 'Claimed' ? 'claim' : 'refund'];
-  const r = await provider.getTransactionReceipt(hash);
-  return ethers.toBeHex(r.logs.map(l => c.interface.parseLog(l)).find(e => e?.name === name).args.secret, 32).slice(2);
-};
+const revealed = async s => ethers.toBeHex(await contract(provider).secretOf(await contract(provider).idOf(s.terms)), 32).slice(2);
 
 if (step === 'start') {
   const [zatoshi, bnb, ready = '60', refund = '180'] = arg;
@@ -74,9 +70,9 @@ if (step === 'start') {
     if (n.reduce((a, x) => a + x.value, 0) < s.zatoshi) throw Error(`waiting for ${conf} confirmations`);
     await run(s, 'ready', contract(funder).setReady(T));
   } else if (step === 'claim') { need('open', 'ready'); await run(s, 'claim', contract(relayer).claim(T, secretOf('seller.private.json'))); log('payout balance', ethers.formatEther(await provider.getBalance(T.payout)), 'BNB'); }
-  else if (step === 'sweep') { need('claimed'); s.zec.sweep = zec('sweep', F('buyer.private.json'), F('seller.hello.json'), String(s.birthday), await revealed(s, 'Claimed'), arg[0]).txid; save(s); log('ZEC taken by the buyer', s.zec.sweep); }
+  else if (step === 'sweep') { need('claimed'); s.zec.sweep = zec('sweep', F('buyer.private.json'), F('seller.hello.json'), String(s.birthday), await revealed(s), arg[0]).txid; save(s); log('ZEC taken by the buyer', s.zec.sweep); }
   else if (step === 'refund') { need('open', 'ready'); await run(s, 'refund', contract(funder).refund(T, secretOf('buyer.private.json'))); }
-  else if (step === 'reclaim') { need('refunded'); s.zec.reclaim = zec('sweep', F('seller.private.json'), F('buyer.hello.json'), String(s.birthday), await revealed(s, 'Refunded'), arg[0]).txid; save(s); log('ZEC back with the seller', s.zec.reclaim); }
+  else if (step === 'reclaim') { need('refunded'); s.zec.reclaim = zec('sweep', F('seller.private.json'), F('buyer.hello.json'), String(s.birthday), await revealed(s), arg[0]).txid; save(s); log('ZEC back with the seller', s.zec.reclaim); }
   else if (step === 'status') console.log(JSON.stringify({ state, id, ...s, notes: seen().notes }, null, 2));
   else throw Error('unknown step');
 }

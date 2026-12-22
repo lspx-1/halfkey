@@ -85,6 +85,7 @@ contract HalfkeySwapTest {
             vm.prank(bob); h.refund(s, b);
         }
         require(address(h).balance == 0, "empty");
+        require(h.secretOf(h.idOf(s)) == (claimOpen ? a : b), "secret kept");
     }
     function testFuzz_wrongSecret(uint256 k) public {
         k = k % ((1 << 252) - 1) + 1; vm.assume(k != a);

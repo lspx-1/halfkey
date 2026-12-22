@@ -6,7 +6,7 @@ license = "MIT"
 description = "Atomic swaps between shielded ZEC and BNB"
 
 [dependencies]
-orchard = "0.17.0"
+orchard = { version = "0.17.0", default-features = false, features = ["circuit", "std", "zeroize"] }
 pasta_curves = "0.6"
 group = "0.14"
 ff = "0.14"
@@ -22,13 +22,33 @@ serde_json = "1"
 incrementalmerkletree = { version = "0.9.1", features = ["legacy-api"] }
 zcash_note_encryption = "0.5.1"
 zcash_protocol = "0.12.1"
-zcash_primitives = { version = "0.32.1", features = ["circuits"] }
+zcash_primitives = { version = "0.32.1", default-features = false, features = ["std", "circuits"] }
 zcash_keys = { version = "0.18.1", features = ["orchard"] }
-zcash_client_backend = { version = "0.26.0", default-features = false, features = ["orchard", "lightwalletd-tonic-tls-webpki-roots", "lightwalletd-tonic-transport"] }
+zcash_client_backend = { version = "0.26.0", default-features = false, features = ["orchard"] }
 pczt = { version = "0.11.0", features = ["zcp-builder", "io-finalizer", "prover", "signer", "tx-extractor"] }
-tonic = { version = "0.14", features = ["tls-ring"] }
-rustls = { version = "0.23", default-features = false, features = ["ring"] }
-tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+tonic = { version = "0.14", features = ["tls-ring"], optional = true }
+rustls = { version = "0.23", default-features = false, features = ["ring"], optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "macros"], optional = true }
+prost = "0.14"
+
+[features]
+default = ["native"]
+# Direct lightwalletd access and the command line tool. The browser build leaves this out.
+native = ["orchard/multicore", "zcash_primitives/multicore", "dep:tonic", "dep:rustls", "dep:tokio", "zcash_client_backend/lightwalletd-tonic-tls-webpki-roots", "zcash_client_backend/lightwalletd-tonic-transport"]
+
+[[bin]]
+name = "halfkey"
+path = "src/main.rs"
+required-features = ["native"]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+getrandom = { version = "0.4", features = ["wasm_js"] }
+getrandom02 = { package = "getrandom", version = "0.2", features = ["js"] }
+console_error_panic_hook = "0.1"
 
 [profile.dev]
 opt-level = 3

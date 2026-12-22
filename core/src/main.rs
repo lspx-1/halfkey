@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use halfkey::{chain, keys::*, swap::*};
+use halfkey::{chain, keys::*, net as lwd, swap::*};
 use serde_json::{json, Value};
 use std::fs;
 
@@ -30,12 +30,12 @@ async fn main() -> Result<()> {
     if arg.first().map(String::as_str) == Some("hello") { return hello(&arg[1..]); }
     let g = |i: usize| arg.get(i).map(String::as_str).context("argument missing, see README");
     let (net, url) = chain::network(g(0)?)?;
-    let mut c = chain::connect(&std::env::var("LIGHTWALLETD").unwrap_or(url.into())).await?;
+    let mut c = lwd::connect(&std::env::var("LIGHTWALLETD").unwrap_or(url.into())).await?;
     let out = match g(1)? {
-        "info" => chain::info(&mut c).await?,
+        "info" => lwd::info(&mut c).await?,
         "new" => {
             let s = || hex::encode(Half::random().to_be());
-            let birthday = chain::tip(&mut c).await? - 1;
+            let birthday = lwd::tip(&mut c).await? - 1;
             fs::OpenOptions::new().write(true).create_new(true).open(g(2)?).context("file already exists")?;
             fs::write(g(2)?, json!({"a": s(), "b": s(), "seedA": s(), "seedB": s(), "birthday": birthday}).to_string())?;
             json!({"address": chain::encode(&net, address(&load(g(2)?)?.2)), "birthday": birthday})
@@ -43,15 +43,15 @@ async fn main() -> Result<()> {
         "address" => json!({"address": chain::encode(&net, address(&load(g(2)?)?.2))}),
         "balance" => {
             let w = load(g(2)?)?;
-            let s = chain::scan(&mut c, &w.2, w.3).await?;
+            let s = lwd::scan(&mut c, &w.2, w.3).await?;
             json!({"tip": s.tip, "zatoshi": s.balance(1), "notes": s.notes.iter().map(|n| json!({"value": n.note.value().inner(), "height": n.height, "txid": n.txid, "spentIn": n.spent_in})).collect::<Vec<_>>()})
         }
         "send" => {
             let w = load(g(2)?)?;
-            let s = chain::scan(&mut c, &w.2, w.3).await?;
+            let s = lwd::scan(&mut c, &w.2, w.3).await?;
             let amount = match g(4)? { "all" => None, n => Some(n.parse()?) };
             let (raw, id, sent) = chain::spend(net, &s, 1, &w.2, &joint_ask(&w.0, &w.1, &w.2)?, chain::decode(&net, g(3)?)?, amount, arg.get(5).map_or("", |m| m))?;
-            chain::send(&mut c, raw).await?;
+            lwd::send(&mut c, raw).await?;
             json!({"txid": id, "sent": sent})
         }
         // lock <private> <their-hello> [from-height]: the shared address and what has arrived there
@@ -60,19 +60,27 @@ async fn main() -> Result<()> {
             let fvk = shared_view(&me, &them)?;
             let mut o = json!({"address": chain::encode(&net, address(&fvk)), "theirPoint": them.evm_point, "myPoint": me.hello()?.evm_point});
             if let Ok(from) = g(4) {
-                let s = chain::scan(&mut c, &fvk, from.parse()?).await?;
+                let s = lwd::scan(&mut c, &fvk, from.parse()?).await?;
                 o["tip"] = json!(s.tip);
                 o["notes"] = json!(s.notes.iter().map(|n| json!({"value": n.note.value().inner(), "confirmations": s.tip + 1 - n.height, "height": n.height, "txid": n.txid, "spentIn": n.spent_in})).collect::<Vec<_>>());
             }
             o
         }
+        // fetch <from-height> <file>: compact blocks for the browser wallet
+        "fetch" => {
+            let (data, tip) = lwd::fetch(&mut c, g(2)?.parse()?).await?;
+            fs::write(g(3)?, &data)?;
+            json!({"tip": tip, "bytes": data.len()})
+        }
+        // broadcast <hex transaction>
+        "broadcast" => { lwd::send(&mut c, hex::decode(g(2)?)?).await?; json!({"ok": true}) }
         // sweep <private> <their-hello> <from-height> <revealed-secret> <to>
         "sweep" => {
             let (me, them): (Private, Hello) = (json_file(g(2)?)?, json_file(g(3)?)?);
             let (fvk, ask) = (shared_view(&me, &them)?, shared_spend(&me, &them, g(5)?)?);
-            let s = chain::scan(&mut c, &fvk, g(4)?.parse()?).await?;
+            let s = lwd::scan(&mut c, &fvk, g(4)?.parse()?).await?;
             let (raw, id, sent) = chain::spend(net, &s, 1, &fvk, &ask, chain::decode(&net, g(6)?)?, None, "")?;
-            chain::send(&mut c, raw).await?;
+            lwd::send(&mut c, raw).await?;
             json!({"txid": id, "sent": sent})
         }
         x => anyhow::bail!("unknown command {x}"),

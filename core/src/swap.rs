@@ -33,6 +33,8 @@ impl Private {
         Private { role, session: session.into(), secret: hex::encode(Half::random().to_be()), seed: hex::encode(Half::random().0) }
     }
     pub fn half(&self) -> Result<Half> { Half::from_be(arr(&self.secret)?) }
+    /// The point the contract compares my secret with.
+    pub fn hello_point(&self) -> Result<String> { Ok(format!("0x{}", hex::encode(evm_address(&self.half()?.point_secp())))) }
     pub fn hello(&self) -> Result<Hello> {
         let h = self.half()?;
         let secp = h.point_secp();

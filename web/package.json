@@ -1,0 +1,8 @@
+{
+  "name": "halfkey-web",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "node build.mjs" },
+  "dependencies": { "@rhea-finance/zcash-wallet-adapter": "0.2.13", "ethers": "^6.13.0", "qrcode": "^1.5.4" },
+  "devDependencies": { "esbuild": "^0.25.0" }
+}

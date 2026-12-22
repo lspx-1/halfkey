@@ -388,6 +388,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "console_error_panic_hook"
+version = "0.1.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a06aeb73f470f66dcdbf7223caeebb85984942f22f1adb2a088cf9668146bbbc"
+dependencies = [
+ "cfg-if",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "const-oid"
 version = "0.9.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -858,9 +868,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5f75376cdd048a779756122d303fbc591883b726d51683b0d6f681990d188f3f"
 dependencies = [
  "cfg-if",
+ "js-sys",
  "libc",
  "r-efi 7.2.0",
  "rand_core 0.10.1",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -938,7 +950,10 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "blake2b_simd",
+ "console_error_panic_hook",
  "ff 0.14.0",
+ "getrandom 0.2.17",
+ "getrandom 0.4.4",
  "group 0.14.0",
  "hex",
  "incrementalmerkletree",
@@ -946,6 +961,7 @@ dependencies = [
  "orchard",
  "pasta_curves",
  "pczt",
+ "prost",
  "rand 0.10.5",
  "rustls",
  "serde",
@@ -954,6 +970,7 @@ dependencies = [
  "sha3",
  "tokio",
  "tonic",
+ "wasm-bindgen",
  "zcash_client_backend",
  "zcash_keys",
  "zcash_note_encryption",

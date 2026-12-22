@@ -1,0 +1,42 @@
+[
+ [
+  "Sell: BNB locked",
+  "bnb",
+  "0x384a3c229352adeb63ae73a130ae72a2fba72fe7e66c562f17a398a7465fcf2e"
+ ],
+ [
+  "Sell: ZEC to the shared address",
+  "zec",
+  "30a282c1162f71bc000d5c7eeba34dd381e7797943a6b3d75877cf36294af147"
+ ],
+ [
+  "Sell: ZEC taken by the desk",
+  "zec",
+  "f0fbcd49a1e60aa7a870429363ddb5a189984d948e07185d4be883486aa3dfad"
+ ],
+ [
+  "Buy: BNB locked by the user",
+  "bnb",
+  "0xc875132146f2302a35998d23daed2cb4e91fe583888e1fff87dee93eedc076d6"
+ ],
+ [
+  "Buy: ZEC to the shared address",
+  "zec",
+  "31590bd4d25a15715cdb9088d86b381ca5ef721997e44f04e556ea2b9d8a38c4"
+ ],
+ [
+  "Buy: BNB claimed, secret revealed",
+  "bnb",
+  "0x3af8924679998cf5d4e465da00011468ea3c1d1602523885dc0918841971b919"
+ ],
+ [
+  "Called off: BNB back, other secret revealed",
+  "bnb",
+  "0xc7d0437e3829a9c447f4dafae81e46e3173f90b0138f528fb6f6d2bc6686d828"
+ ],
+ [
+  "Called off: ZEC back with its owner",
+  "zec",
+  "0f9adef6a844b7e59853ad628f9aa89891dec7665665a897e820cc2ae72dc88d"
+ ]
+]

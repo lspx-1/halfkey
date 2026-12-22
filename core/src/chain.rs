@@ -10,8 +10,8 @@ use orchard::primitives::redpallas::{SigningKey, SpendAuth};
 use orchard::tree::MerkleHashOrchard;
 use orchard::Note;
 use pczt::roles::{creator::Creator, io_finalizer::IoFinalizer, prover::Prover, signer::Signer, tx_extractor::TransactionExtractor};
-use tonic::transport::{Channel, ClientTlsConfig, Endpoint};
-use zcash_client_backend::proto::service::{compact_tx_streamer_client::CompactTxStreamerClient, BlockId, BlockRange, ChainSpec, Empty, RawTransaction};
+use zcash_client_backend::proto::{compact_formats::CompactBlock, service::TreeState};
+use prost::Message;
 use zcash_keys::address::{Address, UnifiedAddress};
 use zcash_primitives::transaction::builder::{cached_orchard_proving_key, BuildConfig, Builder, BundlePadding};
 use zcash_primitives::transaction::fees::zip317::FeeRule;
@@ -19,7 +19,6 @@ use zcash_protocol::consensus::{BlockHeight, Network, Parameters};
 use zcash_protocol::memo::MemoBytes;
 use zcash_protocol::value::Zatoshis;
 
-pub type Client = CompactTxStreamerClient<Channel>;
 const DEPTH: u8 = 32;
 
 pub fn network(name: &str) -> Result<(Network, &'static str)> {
@@ -28,24 +27,6 @@ pub fn network(name: &str) -> Result<(Network, &'static str)> {
         "test" => (Network::TestNetwork, "https://testnet.zec.rocks:443"),
         _ => bail!("network must be main or test"),
     })
-}
-
-pub async fn connect(url: &str) -> Result<Client> {
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    let ch = Endpoint::from_shared(url.to_string())?
-        .tls_config(ClientTlsConfig::new().with_webpki_roots())?
-        .timeout(std::time::Duration::from_secs(120))
-        .connect().await.with_context(|| format!("no connection to {url}"))?;
-    Ok(CompactTxStreamerClient::new(ch).max_decoding_message_size(64 << 20))
-}
-
-pub async fn tip(c: &mut Client) -> Result<u32> {
-    Ok(c.get_latest_block(ChainSpec::default()).await?.into_inner().height as u32)
-}
-
-pub async fn info(c: &mut Client) -> Result<serde_json::Value> {
-    let i = c.get_lightd_info(Empty {}).await?.into_inner();
-    Ok(serde_json::json!({"chain": i.chain_name, "height": i.block_height, "branch": i.consensus_branch_id, "server": i.version}))
 }
 
 pub fn encode(net: &Network, a: orchard::Address) -> String {
@@ -75,51 +56,63 @@ impl Scan {
     pub fn unspent(&self, conf: u32) -> impl Iterator<Item = &Found> {
         self.notes.iter().filter(move |n| n.spent_in.is_none() && self.tip + 1 >= n.height + conf)
     }
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({"tip": self.tip, "notes": self.notes.iter().map(|n| serde_json::json!({
+            "value": n.note.value().inner(), "confirmations": self.tip + 1 - n.height, "height": n.height, "txid": n.txid, "spentIn": n.spent_in
+        })).collect::<Vec<_>>()})
+    }
     pub fn balance(&self, conf: u32) -> u64 { self.unspent(conf).map(|n| n.note.value().inner()).sum() }
 }
 
 fn txid(raw: &[u8]) -> String { let mut b = raw.to_vec(); b.reverse(); hex::encode(b) }
 
-/// Reads every block after `from` and returns the notes that `fvk` received.
-pub async fn scan(c: &mut Client, fvk: &FullViewingKey, from: u32) -> Result<Scan> {
-    let tip = tip(c).await?;
-    let mut out = Scan { tip, notes: vec![] };
-    if from >= tip { return Ok(out); }
-    let state = c.get_tree_state(BlockId { height: from as u64, hash: vec![] }).await?.into_inner();
-    let mut tree: CommitmentTree<MerkleHashOrchard, DEPTH> = state.ironwood_tree()?;
-    let ivk = PreparedIncomingViewingKey::new(&fvk.to_ivk(Scope::External));
-    let range = BlockRange {
-        start: Some(BlockId { height: from as u64 + 1, hash: vec![] }),
-        end: Some(BlockId { height: tip as u64, hash: vec![] }),
-        ..Default::default()
-    };
-    let mut stream = c.get_block_range(range).await?.into_inner();
-    let mut next = from + 1;
-    while let Some(b) = stream.message().await? {
-        ensure!(b.height as u32 == next, "server skipped block {next}");
-        next += 1;
+/// Feeds compact blocks to one viewing key. Shared by the command line and the browser.
+pub struct Scanner {
+    fvk: FullViewingKey,
+    ivk: PreparedIncomingViewingKey,
+    tree: CommitmentTree<MerkleHashOrchard, DEPTH>,
+    next: u32,
+    notes: Vec<Found>,
+}
+
+impl Scanner {
+    /// `state` is the note tree after block `state.height`.
+    pub fn new(fvk: &FullViewingKey, state: &TreeState) -> Result<Self> {
+        Ok(Scanner { fvk: fvk.clone(), ivk: PreparedIncomingViewingKey::new(&fvk.to_ivk(Scope::External)), tree: state.ironwood_tree()?, next: state.height as u32 + 1, notes: vec![] })
+    }
+    pub fn height(&self) -> u32 { self.next - 1 }
+    pub fn finish(self) -> Scan { Scan { tip: self.next - 1, notes: self.notes } }
+    pub fn add(&mut self, b: &CompactBlock) -> Result<()> {
+        ensure!(b.height as u32 == self.next, "server skipped block {}", self.next);
+        self.next += 1;
         for tx in &b.vtx {
             for a in &tx.ironwood_actions {
                 let act = CompactAction::try_from(a).map_err(|_| anyhow!("malformed action"))?;
-                for n in out.notes.iter_mut() {
-                    if n.note.nullifier(fvk) == act.nullifier() { n.spent_in = Some(txid(&tx.txid)); }
+                for n in self.notes.iter_mut() {
+                    if n.note.nullifier(&self.fvk) == act.nullifier() { n.spent_in = Some(txid(&tx.txid)); }
                 }
                 let leaf = MerkleHashOrchard::from_cmx(&act.cmx());
-                tree.append(leaf).map_err(|_| anyhow!("tree is full"))?;
-                for n in out.notes.iter_mut() { n.witness.append(leaf).map_err(|_| anyhow!("tree is full"))?; }
+                self.tree.append(leaf).map_err(|_| anyhow!("tree is full"))?;
+                for n in self.notes.iter_mut() { n.witness.append(leaf).map_err(|_| anyhow!("tree is full"))?; }
                 let domain = IronwoodDomain::for_compact_action(&act);
-                if let Some((note, _)) = zcash_note_encryption::try_compact_note_decryption(&domain, &ivk, &act) {
-                    let witness = IncrementalWitness::from_tree(tree.clone()).context("empty tree")?;
-                    out.notes.push(Found { note, height: b.height as u32, txid: txid(&tx.txid), spent_in: None, witness });
+                if let Some((note, _)) = zcash_note_encryption::try_compact_note_decryption(&domain, &self.ivk, &act) {
+                    let witness = IncrementalWitness::from_tree(self.tree.clone()).context("empty tree")?;
+                    self.notes.push(Found { note, height: b.height as u32, txid: txid(&tx.txid), spent_in: None, witness });
                 }
             }
         }
         if let Some(m) = &b.chain_metadata {
-            ensure!(m.ironwood_commitment_tree_size as usize == tree.size(), "note tree out of step at block {}", b.height);
+            ensure!(m.ironwood_commitment_tree_size as usize == self.tree.size(), "note tree out of step at block {}", b.height);
         }
+        Ok(())
     }
-    ensure!(next == tip + 1, "server stopped before the tip");
-    Ok(out)
+}
+
+/// Scans the output of `net::fetch`.
+pub fn scan_bytes(fvk: &FullViewingKey, mut data: &[u8]) -> Result<Scan> {
+    let mut s = Scanner::new(fvk, &TreeState::decode_length_delimited(&mut data)?)?;
+    while !data.is_empty() { s.add(&CompactBlock::decode_length_delimited(&mut data)?)?; }
+    Ok(s.finish())
 }
 
 /// Builds, proves and signs a transaction. `amount` None sends everything minus the fee.
@@ -171,10 +164,4 @@ pub fn spend(net: Network, scan: &Scan, conf: u32, fvk: &FullViewingKey, ask: &S
     let mut raw = vec![];
     tx.write(&mut raw)?;
     Ok((raw, tx.txid().to_string(), sent))
-}
-
-pub async fn send(c: &mut Client, raw: Vec<u8>) -> Result<()> {
-    let r = c.send_transaction(RawTransaction { data: raw, height: 0 }).await?.into_inner();
-    ensure!(r.error_code == 0, "node refused the transaction: {} {}", r.error_code, r.error_message);
-    Ok(())
 }
