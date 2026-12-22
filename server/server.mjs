@@ -39,4 +39,6 @@ http.createServer(async (req, res) => {
     json({ error: ours ? e.message : 'the desk could not do that right now' }, ours ? e.code : 500);
   }
 }).listen(process.env.PORT ?? 8787, () => console.log('desk', desk.deskAddress));
-desk.start().catch(e => { console.error(e); process.exit(1); });
+// Without a network the desk waits and tries again. It never gives up, because nothing may restart it.
+const begin = () => desk.start().catch(e => { console.error(e); setTimeout(begin, 5000); });
+begin();
