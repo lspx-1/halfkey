@@ -75,12 +75,19 @@ export async function config() {
 const fail = (m, code = 400) => Object.assign(Error(m), { code });
 
 /// direction "sell": the user sells ZEC for BNB. "buy": the user buys ZEC with BNB.
-export async function create({ direction, zatoshi, hello: theirs, payout, claimer, funder }) {
+// Who started a swap that is not paid yet. Only in memory, never on disk. It keeps one visitor from taking every place.
+const starters = new Map(), PER_VISITOR = 2;
+const unpaid = visitor => {
+  for (const [id, x] of starters) { const s = swaps.get(id); if (s?.done || s?.seen?.value || Date.now() - x.at > READY * 1000) starters.delete(id); }
+  return [...starters.values()].filter(x => x.visitor === visitor).length;
+};
+export async function create({ direction, zatoshi, hello: theirs, payout, claimer, funder }, visitor = null) {
   if (!['sell', 'buy'].includes(direction)) throw fail('unknown direction');
   if (!Number.isInteger(zatoshi) || zatoshi < LIMIT.min || zatoshi > LIMIT.max) throw fail('amount is outside the demo limits');
   if (!/^[0-9a-f]{32}$/.test(theirs?.session ?? '')) throw fail('bad session');
   if (JSON.stringify(theirs).length > 120_000) throw fail('message too large');
-  if (active().length >= 8) throw fail('the desk is busy, try again in a few minutes', 503);
+  if (visitor && unpaid(visitor) >= PER_VISITOR) throw fail('you already have two swaps that are not paid yet. Finish or leave them first, they end after 30 minutes', 429);
+  if (active().length >= 16) throw fail('the desk is busy, try again in a few minutes', 503);
   const addr = a => { if (!ethers.isAddress(a) || a === ethers.ZeroAddress) throw fail('bad BNB Chain address'); return ethers.getAddress(a); };
   const id = theirs.session, sell = direction === 'sell', amount = await quote(direction, zatoshi);
   if (swaps.has(id) || fs.existsSync(dirOf(id))) throw fail('session already used');
@@ -89,12 +96,12 @@ export async function create({ direction, zatoshi, hello: theirs, payout, claime
   if (sell ? l.bnb < amount + 10n ** 14n : l.zec < zatoshi + 10_000) throw fail('the desk is out of funds for this direction', 503);
 
   const s = { id, direction, zatoshi, tx: {}, zec: {}, created: Date.now() };
-  fs.mkdirSync(dirOf(id));
+  fs.mkdirSync(dirOf(id)); if (visitor) starters.set(id, { visitor, at: Date.now() });
   fs.writeFileSync(F(s, 'theirs.json'), JSON.stringify(theirs));
   s.hello = await hello(sell ? 'buyer' : 'seller', id, F(s, 'private.json'));
   let lock;
   try { lock = await zec('lock', F(s, 'private.json'), F(s, 'theirs.json')); }
-  catch (e) { fs.rmSync(dirOf(id), { recursive: true }); throw fail(`your key proof was rejected: ${e.message}`); }
+  catch (e) { starters.delete(id); fs.rmSync(dirOf(id), { recursive: true }); throw fail(`your key proof was rejected: ${e.message}`); }
   s.birthday = (await zec('info')).height - 1;
   const now = Math.floor(Date.now() / 1000);
   s.shared = lock.address;
@@ -174,6 +181,7 @@ async function advance(s) {
     if (s.state === 'none') { if (now > T.readyBy - MARGIN) s.done = true; }
     else if (s.state === 'refunded') {
       if (paying.has(s.id)) return; // a payment is being decided right now
+      if (!s.zec.fund && s.zec.sending) { await arrived(); if (s.seen?.value) s.zec.fund = s.seen.txid; } // an unclear payment may have arrived after all
       if (!s.zec.fund) s.done = true;
       else { s.zec.reclaim = await sweep(s); s.done = true; }
     } else if (s.state === 'claimed') s.done = true;
@@ -208,7 +216,7 @@ export async function blocks(from) {
   if (!(from > height - 2500 && from <= height)) throw fail('height out of range');
   const key = `${from}-${height}`;
   if (!cache.has(key)) {
-    if (cache.size > 60) cache.clear();
+    if (cache.size > 12) cache.clear();
     cache.set(key, (async () => { const f = path.join(env.DATA_DIR, `blocks-${key}.bin`); await zec('fetch', from, f); const b = fs.readFileSync(f); fs.rmSync(f); return b; })().catch(e => { cache.delete(key); throw e; }));
   }
   return cache.get(key);

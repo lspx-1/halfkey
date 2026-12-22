@@ -7,8 +7,9 @@ const CSP = "default-src 'self'; script-src 'self' 'unsafe-eval' blob:; worker-s
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.json': 'application/json' };
 const hits = new Map();
 setInterval(() => hits.clear(), 60_000);
+const who = req => req.headers['cf-connecting-ip'] ?? req.socket.remoteAddress;
 const limit = (req, name, max) => {
-  const k = name + (req.headers['cf-connecting-ip'] ?? req.socket.remoteAddress), n = (hits.get(k) ?? 0) + 1;
+  const k = name + who(req), n = (hits.get(k) ?? 0) + 1;
   hits.set(k, n); if (n > max) throw Object.assign(Error('too many requests, wait a minute'), { code: 429 });
 };
 const body = req => new Promise((ok, no) => { let s = ''; req.on('data', d => { s += d; if (s.length > 200_000) { no(Object.assign(Error('too large'), { code: 413 })); req.destroy(); } }); req.on('end', () => { try { ok(JSON.parse(s)); } catch { no(Object.assign(Error('bad JSON'), { code: 400 })); } }); });
@@ -17,7 +18,7 @@ http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x'), json = (o, c = 200) => { res.writeHead(c, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
   try {
     if (u.pathname === '/api/config') return json(await desk.config());
-    if (u.pathname === '/api/swaps' && req.method === 'POST') { limit(req, 'c', 4); return json(await desk.create(await body(req))); }
+    if (u.pathname === '/api/swaps' && req.method === 'POST') { limit(req, 'c', 4); return json(await desk.create(await body(req), who(req))); }
     if (u.pathname.startsWith('/api/swaps/')) { limit(req, 's', 120); return json(desk.find(u.pathname.slice(11))); }
     if (u.pathname === '/api/blocks') { limit(req, 'b', 60); const b = await desk.blocks(+u.searchParams.get('from')); res.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' }); return res.end(b); }
     if (u.pathname === '/api/zcash/broadcast' && req.method === 'POST') { limit(req, 't', 10); return json(await desk.broadcast((await body(req)).raw)); }

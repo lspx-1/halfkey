@@ -89,7 +89,11 @@ async function verify(s, opened) {
   const fair = s.zatoshi / 1e8 * cfg.rate, bnb = +formatEther(t.amount);
   if (sell ? bnb < fair * 0.97 : bnb > fair * 1.03) throw Error('The price changed too much. Nothing was sent.');
   if (t.readyBy - now() < 1500 || t.refundAfter - t.readyBy < 3600) throw Error('The offered deadlines are too short. Nothing was sent.');
-  s.swapId = await chain.idOf(t);
+  // Without an upper limit, a dishonest desk could lock the money for years.
+  if (t.refundAfter - now() > 86_400) throw Error('The offered deadlines are too far away. Nothing was sent.');
+  const ids = await Promise.all(nodes.map(n => chain.connect(n).idOf(t)));
+  if (ids.some(x => x !== ids[0])) throw Error('The public nodes disagree about this swap. Nothing was sent.');
+  s.swapId = ids[0];
   if (sell) {
     await nodes[1].waitForTransaction(opened, 1, 60_000);
     // Two independent nodes must agree that the BNB is locked.
