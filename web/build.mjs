@@ -10,7 +10,7 @@ const wasm = copy('pkg/halfkey_bg.wasm', 'halfkey.wasm');
 const worker = await bundle('worker.js', { WASM: JSON.stringify(wasm) });
 const app = await bundle('app.js', { WORKER: JSON.stringify(worker) });
 const style = copy('src/style.css', 'style.css');
-fs.copyFileSync('src/icon.svg', 'dist/icon.svg'); for (const f of fs.readdirSync('src/fonts')) fs.copyFileSync('src/fonts/' + f, 'dist/' + f);
+fs.copyFileSync('src/icon.svg', 'dist/icon.svg'); fs.copyFileSync('src/icon-light.svg', 'dist/icon-light.svg'); for (const f of fs.readdirSync('src/fonts')) fs.copyFileSync('src/fonts/' + f, 'dist/' + f);
 fs.writeFileSync('dist/index.html', fs.readFileSync('src/index.html', 'utf8').replace('src="app.js"', `src="${app}"`).replace('href="style.css"', `href="${style}"`));
 for (const f of fs.readdirSync('dist')) {
   if (/^app-.*\.css$/.test(f)) { fs.rmSync('dist/' + f); continue; } // styles of the adapter's own dialog, not used

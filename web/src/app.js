@@ -42,7 +42,6 @@ let dir = 'sell', cfg = null, offline = false, current = null;
 const zatoshi = () => { const t = $('amount').value.trim().replace(',', '.'); return /^\d+(\.\d{1,8})?$/.test(t) ? Math.round(+t * 1e8) : NaN; };
 function form() {
   const sell = dir === 'sell', z = zatoshi();
-  document.querySelectorAll('[data-dir]').forEach(b => b.setAttribute('aria-selected', b.dataset.dir === dir));
   $('amountLabel').textContent = sell ? 'You send' : 'You receive'; $('otherLabel').textContent = sell ? 'You receive about' : 'You send about';
   $('targetLabel').textContent = sell ? 'Your BNB Chain address' : 'Your shielded Zcash address'; $('target').placeholder = sell ? '0x…' : 'u1…';
   $('fill').textContent = sell ? 'Use my wallet' : 'Use my Noir Wallet';
@@ -57,7 +56,7 @@ function form() {
 }
 const clear = () => ['amount', 'target'].forEach(i => { $(i).closest('.field, .sum').classList.remove('bad'); $(i).removeAttribute('aria-invalid'); $(i + 'Error').textContent = ''; });
 const wrong = (i, t) => { $(i).closest('.field, .sum').classList.add('bad'); $(i).setAttribute('aria-invalid', 'true'); $(i + 'Error').textContent = t; $(i).focus(); };
-document.querySelectorAll('[data-dir]').forEach(b => b.onclick = () => { dir = b.dataset.dir; $('target').value = ''; $('formError').textContent = ''; clear(); form(); });
+$('flip').onclick = () => { dir = dir === 'sell' ? 'buy' : 'sell'; $('target').value = ''; $('formError').textContent = ''; clear(); form(); };
 $('amount').oninput = () => { clear(); form(); }; $('target').oninput = clear;
 const guard = (btn, out, f) => async e => { e?.preventDefault?.(); btn.disabled = true; out().textContent = ''; try { await f(); } catch (x) { console.error(x); out().textContent = x.info?.error?.message ?? x.shortMessage ?? x.message; } finally { btn.disabled = false; if (btn.id === 'go') form(); } };
 $('fill').onclick = guard($('fill'), () => $('formError'), async () => { $('target').value = dir === 'sell' ? await (await evm()).getAddress() : (await noirConnect()).shieldedAddress; });
