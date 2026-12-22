@@ -65,7 +65,7 @@ The windows never overlap. A fuzz test checks this.
 
 The other side of the swap knows both amounts and can watch the shared address, but not where the ZEC goes afterwards. Timing can still give hints to someone who watches both chains.
 
-With "Hide my IP address" on, every request of the page goes through the Nym mixnet: the desk API, the Zcash blocks and the BNB Chain nodes. If the mixnet fails, requests fail. They never fall back. Three things stay direct: loading the page itself, setting up the Nym connection, and the connections that MetaMask or Noir Wallet make on their own.
+With "Hide my IP address" on, every request of the page goes through the Nym mixnet: the desk API, the Zcash blocks and the BNB Chain nodes. If the mixnet fails, requests fail. They never fall back. Three things stay direct: loading the page itself, setting up the Nym connection, and the connections that a wallet makes on its own. Noir Wallet has a Nym setting for those.
 
 ## Evidence
 
@@ -73,15 +73,13 @@ All on mainnet, all run through the web page. Both sides of these swaps belonged
 
 | Swap | Step | Transaction |
 |---|---|---|
-| ZEC to BNB | BNB locked | [`0x384a3c22…fcf2e`](https://bscscan.com/tx/0x384a3c229352adeb63ae73a130ae72a2fba72fe7e66c562f17a398a7465fcf2e) |
-| | ZEC to the shared address | [`30a282c1…4af147`](https://blockchair.com/zcash/transaction/30a282c1162f71bc000d5c7eeba34dd381e7797943a6b3d75877cf36294af147) |
-| | ZEC taken by the buyer | [`f0fbcd49…a3dfad`](https://blockchair.com/zcash/transaction/f0fbcd49a1e60aa7a870429363ddb5a189984d948e07185d4be883486aa3dfad) |
-| BNB to ZEC | BNB locked | [`0xc8751321…c076d6`](https://bscscan.com/tx/0xc875132146f2302a35998d23daed2cb4e91fe583888e1fff87dee93eedc076d6) |
-| | ZEC to the shared address | [`31590bd4…8a38c4`](https://blockchair.com/zcash/transaction/31590bd4d25a15715cdb9088d86b381ca5ef721997e44f04e556ea2b9d8a38c4) |
-| | BNB claimed | [`0x3af89246…71b919`](https://bscscan.com/tx/0x3af8924679998cf5d4e465da00011468ea3c1d1602523885dc0918841971b919) |
+| ZEC to BNB, paid with Noir Wallet | ZEC to the shared address | [`b03a0c7a…665878`](https://blockchair.com/zcash/transaction/b03a0c7ae48d8440ad6bca4bd7d09a93ed9cbf19ad5813fa7216bdf6cb665878) |
+| | BNB claimed | [`0x9f6e7cb2…068b48`](https://bscscan.com/tx/0x9f6e7cb21efcb58f61c608ea0fcd9488ecf5ae9b22a53ede4887e45102068b48) |
+| BNB to ZEC, both sides in Noir Wallet | BNB locked | [`0x1245fb70…431c4d`](https://bscscan.com/tx/0x1245fb705dc5a5780d3da30708ed55f837bf51365e70171825bad94d2c431c4d) |
+| | ZEC taken by the user | [`0355ed0f…c24c3a`](https://blockchair.com/zcash/transaction/0355ed0fd9ee9d23022baeec57defb7d5d3e308299ded0c3c3783b7159c24c3a) |
 | Called off | BNB back | [`0xc7d0437e…86d828`](https://bscscan.com/tx/0xc7d0437e3829a9c447f4dafae81e46e3173f90b0138f528fb6f6d2bc6686d828) |
 | | ZEC back | [`0f9adef6…2dc88d`](https://blockchair.com/zcash/transaction/0f9adef6a844b7e59853ad628f9aa89891dec7665665a897e820cc2ae72dc88d) |
-| Over the mixnet | BNB claimed | [`0x1d20b991…7eb699`](https://bscscan.com/tx/0x1d20b9912842abdb3dfd09960a4db79b12778dfae1bbcb14cb2410ff977eb699) |
+| ZEC to BNB over the mixnet | BNB claimed | [`0x1d20b991…7eb699`](https://bscscan.com/tx/0x1d20b9912842abdb3dfd09960a4db79b12778dfae1bbcb14cb2410ff977eb699) |
 
 `runs/` holds the records of two earlier command line swaps against the first version of the contract. The second version also stores the revealed secret, because public nodes delete old events.
 
@@ -89,7 +87,7 @@ All on mainnet, all run through the web page. Both sides of these swaps belonged
 
 **Sell ZEC:** open https://halfkey.lspx.org, enter any BNB Chain address, press *Start swap* and pay with Noir Wallet or scan the code with any wallet that sends shielded ZEC. It takes about three minutes, mostly Zcash confirmations.
 
-**Buy ZEC:** choose *BNB to ZEC*, enter a unified address (`u1…`) and lock the BNB with a browser wallet.
+**Buy ZEC:** choose *BNB to ZEC*, enter a unified address (`u1…`) and lock the BNB with Noir Wallet, MetaMask or another browser wallet.
 
 ## Run it yourself
 
@@ -117,7 +115,7 @@ wasm-bindgen --target web --out-dir ../web/pkg target/wasm32-unknown-unknown/rel
 - **A wallet or exchange front end** can speak to any desk through the API in `server/server.mjs`: `POST /api/swaps` returns the counterparty's proof and terms, the rest happens on chain.
 - **Two people** can swap without a desk: `cli/swap.mjs` runs both roles by exchanging one file each.
 - **BEP-20 tokens** work in the contract as well (tested in Foundry, not offered in the demo), so USDT or FDUSD against ZEC is possible.
-- **Noir Wallet** is connected through the [Zcash Wallet Adapter](https://www.npmjs.com/package/@rhea-finance/zcash-wallet-adapter), see `web/src/app.js`.
+- **Noir Wallet** is connected through the [Zcash Wallet Adapter](https://www.npmjs.com/package/@rhea-finance/zcash-wallet-adapter), see `web/src/app.js`. It holds ZEC and BNB, so this one extension covers both directions. Tested with version 2.3.0.
 
 ## Layout
 
