@@ -38,28 +38,34 @@ async function evm() {
 }
 
 // --- form ---
-let dir = 'sell', cfg = null, current = null;
+let dir = 'sell', cfg = null, offline = false, current = null;
 const zatoshi = () => { const t = $('amount').value.trim().replace(',', '.'); return /^\d+(\.\d{1,8})?$/.test(t) ? Math.round(+t * 1e8) : NaN; };
 function form() {
   const sell = dir === 'sell', z = zatoshi();
   document.querySelectorAll('[data-dir]').forEach(b => b.setAttribute('aria-selected', b.dataset.dir === dir));
   $('amountLabel').textContent = sell ? 'You send' : 'You receive'; $('otherLabel').textContent = sell ? 'You receive about' : 'You send about';
   $('targetLabel').textContent = sell ? 'Your BNB Chain address' : 'Your shielded Zcash address'; $('target').placeholder = sell ? '0x…' : 'u1…';
-  $('fill').textContent = sell ? "Use my wallet's address" : 'Use my Noir Wallet address';
+  $('fill').textContent = sell ? 'Use my wallet' : 'Use my Noir Wallet';
   $('targetHint').textContent = sell ? 'A new, empty address works. You need no BNB for gas.' : 'You pay with a BNB Chain wallet in the next step. About 0.0002 ZEC network fee comes off the amount.';
-  if (!cfg) return;
+  $('pair').className = sell ? 'pair' : 'pair buy'; $('other').className = cfg && z ? '' : 'wait';
+  $('order').textContent = sell ? 'The desk is the other side of your swap. It locks its BNB before you pay. If one side walks away, each side can take its own money back.' : 'The desk is the other side of your swap. You lock your BNB first and release it once the ZEC is at the shared address. If one side walks away, each side can take its own money back.';
+  if (!cfg) { $('other').textContent = offline ? 'Price not available' : 'Loading price…'; $('go').disabled = true; return; }
   const open = sell ? cfg.sellOpen : cfg.buyOpen;
-  $('other').textContent = z ? `${(z / 1e8 * cfg.rate * (sell ? 1 - cfg.spread : 1 + cfg.spread)).toFixed(6)} BNB` : '…';
-  $('go').disabled = !open; $('go').textContent = open ? 'Start swap' : 'Out of funds in this direction';
+  $('other').textContent = z ? `${(z / 1e8 * cfg.rate * (sell ? 1 - cfg.spread : 1 + cfg.spread)).toFixed(6)}` : 'Enter an amount';
+  $('go').disabled = !open || offline; $('go').textContent = open ? 'Start swap' : 'Not available right now';
+  $('paused').hidden = open; $('paused').textContent = `This direction is paused. The desk has no ${sell ? 'BNB' : 'ZEC'} left right now.`;
 }
-document.querySelectorAll('[data-dir]').forEach(b => b.onclick = () => { dir = b.dataset.dir; $('target').value = ''; $('formError').textContent = ''; form(); });
-$('amount').oninput = form;
-const guard = (btn, out, f) => async e => { e?.preventDefault?.(); btn.disabled = true; out().textContent = ''; try { await f(); } catch (x) { console.error(x); out().textContent = x.info?.error?.message ?? x.shortMessage ?? x.message; } finally { btn.disabled = false; } };
+const clear = () => ['amount', 'target'].forEach(i => { $(i).closest('.field, .sum').classList.remove('bad'); $(i).removeAttribute('aria-invalid'); $(i + 'Error').textContent = ''; });
+const wrong = (i, t) => { $(i).closest('.field, .sum').classList.add('bad'); $(i).setAttribute('aria-invalid', 'true'); $(i + 'Error').textContent = t; $(i).focus(); };
+document.querySelectorAll('[data-dir]').forEach(b => b.onclick = () => { dir = b.dataset.dir; $('target').value = ''; $('formError').textContent = ''; clear(); form(); });
+$('amount').oninput = () => { clear(); form(); }; $('target').oninput = clear;
+const guard = (btn, out, f) => async e => { e?.preventDefault?.(); btn.disabled = true; out().textContent = ''; try { await f(); } catch (x) { console.error(x); out().textContent = x.info?.error?.message ?? x.shortMessage ?? x.message; } finally { btn.disabled = false; if (btn.id === 'go') form(); } };
 $('fill').onclick = guard($('fill'), () => $('formError'), async () => { $('target').value = dir === 'sell' ? await (await evm()).getAddress() : (await noirConnect()).shieldedAddress; });
 $('form').onsubmit = guard($('go'), () => $('formError'), async () => {
-  const z = zatoshi(), target = $('target').value.trim(), sell = dir === 'sell';
-  if (!(z >= cfg.limits.min && z <= cfg.limits.max)) throw Error(`Enter between ${zecText(cfg.limits.min)} and ${zecText(cfg.limits.max)} ZEC.`);
-  if (sell ? !isAddress(target) : !(await core('check_address', NET, target).then(() => true, () => false))) throw Error(sell ? 'This is not a BNB Chain address.' : 'This is not a shielded Zcash address (it starts with u1).');
+  const z = zatoshi(), target = $('target').value.trim(), sell = dir === 'sell'; clear();
+  if (!cfg) throw Error('The price is not loaded yet. No swap was started.');
+  if (!(z >= cfg.limits.min && z <= cfg.limits.max)) return wrong('amount', `Enter between ${zecText(cfg.limits.min)} and ${zecText(cfg.limits.max)} ZEC.`);
+  if (sell ? !isAddress(target) : !(await core('check_address', NET, target).then(() => true, () => false))) return wrong('target', sell ? 'Enter a BNB Chain address. It starts with 0x and has 42 characters.' : 'Enter a shielded Zcash address. It starts with u1.');
   const signer = sell ? null : await evm(), claimer = sell ? Wallet.createRandom() : null;
   $('go').textContent = sell ? 'The desk is locking the BNB…' : 'Preparing…';
   try {
@@ -93,6 +99,7 @@ async function verify(s, opened) {
 }
 
 // --- one swap ---
+const past = t => [['You send', 'You sent'], ['You receive', 'You received'], ['You lock', 'You locked'], ['You release', 'You released'], ['desk confirms', 'desk confirmed'], ['desk sends', 'desk sent'], ['ZEC arrives', 'ZEC arrived'], ['ZEC comes', 'ZEC came']].reduce((x, [a, b]) => x.replace(a + ' ', b + ' ').replace(new RegExp(a + '$'), b), t);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const link = (text, href) => el('a', { href, textContent: text, target: '_blank', rel: 'noopener' });
 let busy = false, asking = false, problem = '', lastPoll = 0, info = {}, message = '';
@@ -102,49 +109,55 @@ function draw() {
   const s = all()[current]; if (!s) return;
   const sell = s.direction === 'sell', st = info.state ?? 'none', d = s.done, bnb = (+formatEther(s.terms.amount)).toFixed(6), z = zecText(s.zatoshi), T = s.terms;
   const at = x => new Date(x * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  const back = st === 'refunded', got = info.seen ?? { value: 0, confirmations: 0 }, paid = got.value >= s.zatoshi;
+  const back = st === 'refunded', got = info.seen ?? { value: 0, confirmations: 0 }, paid = got.value >= s.zatoshi, NEED = cfg?.confirmations ?? 3;
   const rows = sell ? [
     [`The desk locked ${bnb} BNB for you`, true, info.openTx && link('Transaction', bscTx(info.openTx))],
     [`You send ${z} ZEC`, paid || ['ready', 'claimed'].includes(st) || !!d.reclaim, got.txid && link('Shielded transaction', zecTx(got.txid))],
-    ['The desk confirms the ZEC', ['ready', 'claimed'].includes(st), paid && st === 'open' ? `${Math.min(got.confirmations, cfg.confirmations)} of ${cfg.confirmations} confirmations` : null],
+    ['The desk confirms the ZEC', ['ready', 'claimed'].includes(st), paid && st === 'open' ? `${Math.min(got.confirmations, NEED)} of ${NEED} confirmations` : null],
     [`You receive ${bnb} BNB`, st === 'claimed', d.claim && link('Transaction', bscTx(d.claim))],
   ] : [
     [`You lock ${bnb} BNB`, st !== 'none', d.open && link('Transaction', bscTx(d.open))],
     [`The desk sends ${z} ZEC`, paid || !!d.sweep, got.txid && link('Shielded transaction', zecTx(got.txid))],
-    ['You release the BNB', ['ready', 'claimed'].includes(st), paid && st === 'open' ? `${Math.min(got.confirmations, cfg.confirmations)} of ${cfg.confirmations} confirmations` : null],
+    ['You release the BNB', ['ready', 'claimed'].includes(st), paid && st === 'open' ? `${Math.min(got.confirmations, NEED)} of ${NEED} confirmations` : null],
     ['Your ZEC arrives', !!d.sweep, d.sweep && link('Shielded transaction', zecTx(d.sweep))],
   ];
   if (back) rows.splice(2, 9, ['The swap was called off', true, 'The BNB went back to its owner.'], ...(sell && (paid || d.reclaim) ? [['Your ZEC comes back', !!d.reclaim, d.reclaim && link('Shielded transaction', zecTx(d.reclaim))]] : []));
   const first = rows.findIndex(r => !r[1]), over = first < 0;
-  const ol = el('ol', { className: 'progress' }, ...rows.map(([t, ok, more], i) => el('li', { className: ok ? 'done' : i === first ? 'now' : '' }, t, ...(more ? [el('small', {}, more)] : []))));
+  const ol = el('ol', { className: 'progress' }, ...rows.map(([t, ok, more], i) => el('li', { className: ok ? 'done' : i === first ? 'now' : '' }, ok ? past(t) : t, ...(more ? [el('small', {}, more)] : []))));
   const box = el('div');
   const btn = (text, f, cls = 'main') => { const b = el('button', { type: 'button', className: cls, textContent: text }); b.onclick = guard(b, () => ({ set textContent(t) { problem = t; if ($('swapError')) $('swapError').textContent = t; } }), f); return b; };
   // The page redraws while a wallet window is open. The button must stay locked, or people pay twice.
   const wallet = (text, f, cls = 'main') => { const b = btn(asking ? 'Confirm in your wallet…' : text, async () => { asking = true; draw(); try { await f(); } finally { asking = false; draw(); } }, cls); b.disabled = asking; return b; };
+  const file = () => btn('Save recovery file', async () => { const a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify(s, null, 2)], { type: 'application/json' })), download: `halfkey-${s.id.slice(0, 8)}.json` }); a.click(); }, 'plain');
   if (sell && st === 'open' && !paid && !d.paid) {
     const late = T.readyBy - now() < 20 * 60;
-    if (late) box.append(el('p', {}, 'The time to pay is over. Do not send ZEC to this swap any more. The desk takes its BNB back and you owe nothing.'));
+    if (s.restored) box.append(el('p', {}, 'This swap was opened from a file and no payment has been seen. Paying is switched off here. If you have not paid, start a new swap. If you have, leave this page open.'));
+    else if (late) box.append(el('p', {}, 'The time to pay is over. Do not send ZEC to this swap any more. The desk takes its BNB back and you owe nothing.'));
     else {
       const uri = `zcash:${s.shared}?amount=${z}`, img = el('img', { alt: 'Payment QR code' }); QRCode.toDataURL(uri, { margin: 1, width: 264, errorCorrectionLevel: 'L' }).then(u => img.src = u);
-      box.append(el('div', { className: 'pay' }, el('p', {}, `Send exactly ${z} ZEC from a shielded balance before ${at(T.readyBy - 20 * 60)}.`),
-        el('div', { className: 'qr' }, img, el('div', { className: 'mono' }, s.shared)),
-        el('div', { className: 'actions' }, btn('Copy address', async () => { await navigator.clipboard.writeText(s.shared); message = 'Address copied.'; draw(); }, 'plain'), btn('Copy amount', async () => { await navigator.clipboard.writeText(z); message = 'Amount copied.'; draw(); }, 'plain')),
+      const copy = (text, what, value) => btn(text, async () => { await navigator.clipboard.writeText(value); message = what + ' copied.'; draw(); }, 'plain');
+      box.append(el('div', { className: 'pay' },
+        el('h3', {}, 'Save the recovery file first'), el('p', { className: 'hint' }, 'You need it if this browser loses its data. Anyone who has it can act for you in this swap, so keep it private.'), file(),
+        el('h3', {}, `Send exactly ${z} ZEC`), el('p', { className: 'hint' }, `From a shielded balance, before ${at(T.readyBy - 20 * 60)}.`),
+        el('div', { className: 'qr' }, img, el('div', {}, el('div', { className: 'mono' }, s.shared), copy('Copy address', 'Address', s.shared), copy('Copy amount', 'Amount', z))),
+        el('p', { className: 'risk' }, 'Real ZEC. The contract is not audited, so you could lose this amount. If the swap is called off, come back to this page to get your ZEC.'),
         wallet('Pay with Noir Wallet', async () => { const w = await noirConnect(); const tx = await w.signAndSendTransaction({ to: s.shared, amount: z, fundingSource: 'shielded' }); update(s.id, x => { x.done.paid = String(tx?.txid ?? tx); }); message = 'Payment sent.'; })));
     }
   }
   if (!sell && st === 'none' && !d.open) {
     if (T.readyBy - now() < 20 * 60) box.append(el('p', {}, 'This offer has expired. Nothing was sent.'));
+    else if (s.restored) box.append(el('p', {}, 'This swap was opened from a file and nothing is locked yet. Start a new swap instead.'));
     else box.append(wallet(`Lock ${bnb} BNB`, async () => { const w = await evm(); if (getAddress(await w.getAddress()) !== getAddress(T.funder)) throw Error(`Switch your wallet to ${T.funder}.`); await verify(s); const tx = await chain.connect(w).open(T, { value: T.amount }); update(s.id, x => { x.done.open = tx.hash; }); message = 'Waiting for the block…'; draw(); }));
   }
   if (!sell && st === 'open') {
-    if (paid && got.confirmations >= cfg.confirmations) box.append(el('p', {}, 'Your browser has seen the ZEC at the shared address. Once you release the BNB, the desk collects it and your browser moves the ZEC to you.'), wallet('Release the BNB', async () => { const w = await evm(); const tx = await chain.connect(w).setReady(T); message = 'Waiting for the block…'; draw(); await tx.wait(); await poll(); }));
+    if (paid && got.confirmations >= NEED) box.append(el('p', {}, 'Your browser has seen the ZEC at the shared address. Once you release the BNB, the desk collects it and your browser moves the ZEC to you.'), wallet('Release the BNB', async () => { const w = await evm(); const tx = await chain.connect(w).setReady(T); message = 'Waiting for the block…'; draw(); await tx.wait(); await poll(); }));
     if (now() < T.readyBy - 60) box.append(wallet('Call off and take my BNB back', () => takeBack(s), 'plain'));
   }
   if (!sell && ['open', 'ready'].includes(st) && now() > T.refundAfter + 30) box.append(wallet('Take my BNB back', () => takeBack(s)));
-  const save = el('div', { className: 'actions' }, btn('Save recovery file', async () => { const a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify(s, null, 2)], { type: 'application/json' })), download: `halfkey-${s.id.slice(0, 8)}.json` }); a.click(); }, 'plain'), btn(over ? 'New swap' : 'Leave', async () => show(null), 'plain'));
-  $('swap').replaceChildren(el('h2', { textContent: over ? (back ? 'Swap called off' : 'Swap complete') : `${sell ? 'ZEC to BNB' : 'BNB to ZEC'}` }), ol, box,
+  const save = el('div', { className: 'actions' }, ...(over || box.querySelector('.pay') ? [] : [file()]), btn(over ? 'New swap' : 'Leave this swap', async () => show(null), over ? 'main' : 'link leave'));
+  $('swap').replaceChildren(el('h2', { textContent: over ? (back ? 'Swap called off' : 'Swap complete') : `${sell ? 'ZEC to BNB' : 'BNB to ZEC'}` }), ...(over && !back ? [el('p', { className: 'got' }, sell ? 'You received ' + `${bnb} BNB` : `You received ${z} ZEC, minus the network fee`), el('p', { className: 'mono' }, s.target)] : []), ol, box,
     ...(message ? [el('p', { className: 'hint', role: 'status' }, message)] : []), el('p', { className: 'error', id: 'swapError', role: 'alert', textContent: problem }),
-    ...(over ? [] : [el('p', { className: 'hint' }, 'You can close this page and come back in this browser. Your half of the key exists only here, so save the recovery file if this is not your own device.')]), save);
+    ...(over ? [] : [el('p', { className: 'hint' }, 'You can close this page and come back in this browser. Your half of the key exists only here, so save the recovery file as well.')]), save);
 }
 const update = (id, f) => { const s = all()[id]; f(s); store(s); return s; };
 async function takeBack(s) { const w = await evm(); const tx = await chain.connect(w).refund(s.terms, '0x' + s.mine.secret); message = 'Waiting for the block…'; draw(); await tx.wait(); await poll(); }
@@ -191,14 +204,30 @@ function list() {
 }
 
 // --- hide the IP address ---
-$('hide').checked = hidden();
+form(); $('hide').checked = hidden();
 const nymText = t => { $('nymState').textContent = t; };
 $('hide').onchange = async () => { await hide($('hide').checked, nymText).catch(() => {}); await load(); };
 if (hidden()) await hide(true, nymText).catch(() => {});
 
 $('contract').href = `https://bscscan.com/address/${CONTRACT}`;
-const short = h => h.slice(0, 10) + '…' + h.slice(-6);
-$('txs').append(el('tbody', {}, ...runs.map(([what, net, h]) => el('tr', {}, el('td', {}, what), el('td', {}, net === 'zec' ? 'Zcash' : 'BNB Chain'), el('td', { className: 'mono' }, link(short(h), (net === 'zec' ? zecTx : bscTx)(h)))))));
-const load = async () => { try { cfg = await api('config'); if (cfg.contract !== CONTRACT) throw Error('The desk uses another contract.'); } catch (e) { $('formError').textContent = 'The desk is offline right now.'; $('go').disabled = true; } form(); };
-await load(); setInterval(load, 60_000);
+const short = h => h.slice(0, 6) + '…' + h.slice(-4);
+const groups = Map.groupBy(runs, r => r[0].split(': ')[0]);
+$('txs').append(...[...groups].map(([title, txs]) => el('div', { className: 'run' }, el('h3', {}, title), el('ul', {}, ...txs.map(([what, net, h]) => el('li', {}, what.split(': ')[1], el('div', {}, net === 'zec' ? 'Zcash' : 'BNB Chain', el('span', { className: 'mono' }, link(short(h), (net === 'zec' ? zecTx : bscTx)(h))))))))));
+const OFFLINE = 'The desk cannot be reached right now. No swap was started. This page keeps trying.';
+const load = async () => {
+  try { const c = await api('config'); if (c.contract !== CONTRACT) throw Error('The desk uses another contract.'); cfg = c; offline = false; if ($('formError').textContent === OFFLINE) $('formError').textContent = ''; }
+  catch (e) { console.error(e); offline = true; $('formError').textContent = OFFLINE; }
+  if ($('go').textContent.endsWith('…')) return; // a swap is being set up
+  form();
+};
+// A file from someone else could name their address, so a restored swap never asks for money.
+$('restore').onclick = () => $('restoreFile').click();
+$('restoreFile').onchange = guard($('restore'), () => $('formError'), async () => {
+  const file = $('restoreFile').files[0]; $('restoreFile').value = ''; if (!file) return;
+  const s = await file.text().then(JSON.parse).catch(() => null);
+  if (!/^[0-9a-f]{32}$/.test(s?.id ?? '') || !['sell', 'buy'].includes(s.direction) || !s.mine?.secret || !s.hello || !s.terms || !s.swapId || !Number.isInteger(s.zatoshi)) throw Error('This is not a Halfkey recovery file.');
+  if (!all()[s.id]) store({ ...s, done: s.done ?? {}, restored: true });
+  show(s.id);
+});
+await load(); setInterval(load, 60_000); setInterval(() => { if (offline) load(); }, 10_000);
 const open = location.hash.match(/^#swap-([0-9a-f]{32})$/)?.[1]; if (open && all()[open]) show(open); else list();

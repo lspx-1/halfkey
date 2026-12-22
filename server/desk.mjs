@@ -33,7 +33,7 @@ const hello = (role, session, file) => new Promise((ok, no) => execFile(env.HALF
 
 // One thing at a time per wallet, so nonces and notes never collide.
 const chain = () => { let last = Promise.resolve(); return f => (last = last.then(f, f)); };
-const evm = chain(), zcash = chain();
+const evm = chain(), zcash = chain(), purse = chain();
 
 const swaps = new Map();
 const dirOf = id => path.join(SWAPS, id), F = (s, n) => path.join(dirOf(s.id), n);
@@ -57,12 +57,15 @@ export async function quote(direction, zatoshi) {
   return ethers.parseUnits(bnb.toFixed(9), 18);
 }
 
+// Settled once the desk has looked at its own ZEC. Until then it cannot say which directions are open.
+let looked; const ready = new Promise(ok => { looked = ok; });
 let zecBalance = 0, zecAddress = null;
 async function liquidity() {
   const free = await provider.getBalance(deskAddress);
   return { bnb: free, zec: zecBalance };
 }
 export async function config() {
+  await ready;
   const l = await liquidity();
   return { contract: contractAddress, chainId: 56, desk: deskAddress, deskZcash: zecAddress, rate: await rate(), spread: SPREAD, limits: LIMIT, confirmations: CONF, sellOpen: l.bnb > await quote('sell', LIMIT.min) + 10n ** 14n, buyOpen: l.zec >= LIMIT.min + 10_000 };
 }
@@ -122,6 +125,29 @@ const myFile = s => [F(s, 'private.json'), F(s, 'theirs.json')];
 const mySecret = s => '0x' + JSON.parse(fs.readFileSync(F(s, 'private.json'))).secret;
 const sweep = async s => (await zcash(async () => zec('sweep', ...myFile(s), s.birthday, ethers.toBeHex(await contract.secretOf(s.swapId), 32).slice(2), (await zec('address', ZEC_WALLET)).address))).txid;
 
+// The desk's wallet spends all of its notes at once, so it can pay once per Zcash block. Payments wait here for their turn.
+const TAKEN = /already spent some of its inputs|nothing to spend yet/, pause = ms => new Promise(r => setTimeout(r, ms));
+const pay = (to, zatoshi, wanted = () => true, mark = () => {}) => purse(async () => {
+  for (const end = Date.now() + 15 * 60_000; ;) {
+    if (!wanted()) return null;
+    mark(true);
+    try { return (await zec('send', ZEC_WALLET, to, zatoshi)).txid; }
+    // Only a clear refusal is tried again. After any other error the payment may be on its way.
+    catch (e) { if (!TAKEN.test(e.message)) throw e; mark(false); if (Date.now() > end) throw e; await pause(8000); }
+  }
+});
+const paying = new Set();
+/// Sends the ZEC of a swap in the background, so other swaps go on meanwhile.
+function fund(s) {
+  // Marked before sending: after a crash the desk must not pay twice.
+  if (paying.has(s.id) || s.zec.sending) return;
+  paying.add(s.id);
+  const wanted = () => s.state === 'open' && Date.now() / 1000 < s.terms.readyBy - MARGIN;
+  pay(s.shared, s.zatoshi, wanted, on => { if (on) s.zec.sending = true; else delete s.zec.sending; save(s); })
+    .then(txid => { if (txid) s.zec.fund = txid; }, e => { s.fundError = e.message.slice(0, 200); if (/spend|cover|confirm/.test(e.message)) delete s.zec.sending; })
+    .finally(() => { paying.delete(s.id); save(s); });
+}
+
 /// Moves one swap forward by at most one step. Everything is derived from the chains, so a restart is harmless.
 async function advance(s) {
   const now = Date.now() / 1000, T = s.terms;
@@ -144,14 +170,12 @@ async function advance(s) {
   } else {
     if (s.state === 'none') { if (now > T.readyBy - MARGIN) s.done = true; }
     else if (s.state === 'refunded') {
+      if (paying.has(s.id)) return; // a payment is being decided right now
       if (!s.zec.fund) s.done = true;
       else { s.zec.reclaim = await sweep(s); s.done = true; }
     } else if (s.state === 'claimed') s.done = true;
     else {
-      if (!s.zec.fund && s.state === 'open' && now < T.readyBy - MARGIN) {
-        // Marked before sending: after a crash the desk must not pay twice.
-        if (!s.zec.sending) { s.zec.sending = true; save(s); s.zec.fund = (await zcash(() => zec('send', ZEC_WALLET, s.shared, s.zatoshi))).txid; }
-      }
+      if (!s.zec.fund && s.state === 'open' && now < T.readyBy - MARGIN) fund(s);
       if (s.zec.fund) await arrived();
       if (s.zec.fund && (s.state === 'ready' || now > T.readyBy + 15) && now < T.refundAfter - MARGIN) await act('claim', () => contract.claim(T, mySecret(s)));
     }
@@ -160,14 +184,14 @@ async function advance(s) {
 async function tick() {
   await Promise.all(active().map(async s => {
     const before = JSON.stringify(s);
-    try { await advance(s); delete s.error; } catch (e) { s.error = (e.shortMessage ?? e.message).slice(0, 200); if (s.zec.sending && !s.zec.fund && /spend|cover|confirm/.test(s.error)) delete s.zec.sending; }
+    try { await advance(s); delete s.error; } catch (e) { s.error = (e.shortMessage ?? e.message).slice(0, 200); }
     if (JSON.stringify(s) !== before) save(s);
   }));
 }
 export async function start() {
   if (!fs.existsSync(ZEC_WALLET)) await zec('new', ZEC_WALLET);
   zecAddress = (await zec('address', ZEC_WALLET)).address;
-  const balance = async () => { try { zecBalance = (await zec('balance', ZEC_WALLET)).zatoshi; } catch (e) { console.error('zec balance', e.message); } };
+  const balance = async () => { try { zecBalance = (await zec('balance', ZEC_WALLET)).zatoshi; } catch (e) { console.error('zec balance', e.message); } looked(); };
   await balance(); setInterval(balance, 60_000);
   for (;;) { await tick(); await new Promise(r => setTimeout(r, 6000)); }
 }

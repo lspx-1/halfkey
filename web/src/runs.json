@@ -1,21 +1,21 @@
 [
  [
-  "Noir Wallet, sell: ZEC to the shared address",
+  "ZEC to BNB with Noir Wallet: ZEC to the shared address",
   "zec",
   "b03a0c7ae48d8440ad6bca4bd7d09a93ed9cbf19ad5813fa7216bdf6cb665878"
  ],
  [
-  "Noir Wallet, sell: BNB claimed, secret revealed",
+  "ZEC to BNB with Noir Wallet: BNB claimed, secret revealed",
   "bnb",
   "0x9f6e7cb21efcb58f61c608ea0fcd9488ecf5ae9b22a53ede4887e45102068b48"
  ],
  [
-  "Noir Wallet, buy: BNB locked by the user",
+  "BNB to ZEC with Noir Wallet: BNB locked by the user",
   "bnb",
   "0x1245fb705dc5a5780d3da30708ed55f837bf51365e70171825bad94d2c431c4d"
  ],
  [
-  "Noir Wallet, buy: ZEC taken by the user",
+  "BNB to ZEC with Noir Wallet: ZEC taken by the user",
   "zec",
   "0355ed0fd9ee9d23022baeec57defb7d5d3e308299ded0c3c3783b7159c24c3a"
  ],
