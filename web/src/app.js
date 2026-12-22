@@ -14,7 +14,7 @@ const bscTx = h => `https://bscscan.com/tx/${h}`, zecTx = h => `https://blockcha
 const zecText = z => (z / 1e8).toFixed(8).replace(/0+$/, '').replace(/\.$/, '');
 
 // --- worker, server ---
-const worker = new Worker('worker.js', { type: 'module' }), waiting = new Map(); let calls = 0;
+const worker = new Worker(WORKER, { type: 'module' }), waiting = new Map(); let calls = 0;
 worker.onmessage = ({ data }) => { const w = waiting.get(data.id); waiting.delete(data.id); data.error ? w[1](Error(data.error)) : w[0](data.ok); };
 const core = (fn, ...args) => new Promise((ok, no) => { waiting.set(++calls, [ok, no]); worker.postMessage({ id: calls, fn, args }); });
 async function api(p, body) {

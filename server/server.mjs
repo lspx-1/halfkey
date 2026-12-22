@@ -22,7 +22,7 @@ http.createServer(async (req, res) => {
     if (u.pathname.startsWith('/api/')) return json({ error: 'not found' }, 404);
     const f = path.join(root, path.normalize(decodeURIComponent(u.pathname === '/' ? '/index.html' : u.pathname)));
     if (!f.startsWith(path.resolve(root) + path.sep) || !fs.existsSync(f) || !fs.statSync(f).isFile()) { res.writeHead(404); return res.end('Not found'); }
-    const headers = { 'content-type': TYPES[path.extname(f)] ?? 'application/octet-stream', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
+    const headers = { 'content-type': TYPES[path.extname(f)] ?? 'application/octet-stream', 'cache-control': /-[0-9A-Za-z]{8}\.\w+$/.test(f) ? 'public, max-age=31536000, immutable' : 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
     const gz = f + '.gz';
     if (fs.existsSync(gz) && /gzip/.test(req.headers['accept-encoding'] ?? '')) { res.writeHead(200, { ...headers, 'content-encoding': 'gzip', vary: 'accept-encoding' }); return fs.createReadStream(gz).pipe(res); }
     res.writeHead(200, headers); fs.createReadStream(f).pipe(res);

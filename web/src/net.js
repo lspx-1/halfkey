@@ -6,10 +6,18 @@ const KEY = 'halfkey.hide', realFetch = window.fetch.bind(window);
 let on = localStorage.getItem(KEY) === '1', tunnel = null;
 export const hidden = () => on;
 
+const limit = (work, ms) => Promise.race([work, new Promise((_, no) => setTimeout(no, ms, Error('no answer')))]);
+const fresh = () => new Promise(ok => { const r = indexedDB.deleteDatabase('wasm-client-storage-smolmix-wasm'); r.onsuccess = r.onerror = r.onblocked = ok; });
 const mix = () => tunnel ??= (async () => {
   const m = await import('@nymproject/mix-fetch');
-  await m.setupMixTunnel({ connectTimeoutMs: 60_000 });
-  return m;
+  // The package keeps one identity in this database for all visits. Deleting it first gives every
+  // visit a new identity and entry node, so the node cannot link visits, and a reload never collides
+  // with the connection that the previous page left open.
+  for (let i = 1; ; i++) {
+    await fresh();
+    try { await limit(m.setupMixTunnel({ connectTimeoutMs: 60_000 }), 45_000); return m; }
+    catch (e) { console.warn('mixnet try', i, e); if (i === 4) throw e; await new Promise(r => setTimeout(r, 3000 * i)); }
+  }
 })().catch(e => { tunnel = null; throw Error(`The Nym mixnet is not reachable, so nothing was sent. ${e?.message ?? e}`); });
 
 export async function hide(value, say) {

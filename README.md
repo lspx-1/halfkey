@@ -65,7 +65,7 @@ The windows never overlap. A fuzz test checks this.
 
 The other side of the swap knows both amounts and can watch the shared address, but not where the ZEC goes afterwards. Timing can still give hints to someone who watches both chains.
 
-With "Hide my IP address" on, every request of the page goes through the Nym mixnet: the desk API, the Zcash blocks and the BNB Chain nodes. If the mixnet fails, requests fail. They never fall back. Three things stay direct: loading the page itself, setting up the Nym connection, and the connections that a wallet makes on its own. Noir Wallet has a Nym setting for those.
+With "Hide my IP address" on, every request of the page goes through the Nym mixnet: the desk API, the Zcash blocks and the BNB Chain nodes. If the mixnet fails, requests fail. They never fall back. Every visit uses a new Nym identity and entry node. Three things stay direct: loading the page itself, setting up the Nym connection, and the connections that a wallet makes on its own. Noir Wallet has a Nym setting for those.
 
 ## Evidence
 
